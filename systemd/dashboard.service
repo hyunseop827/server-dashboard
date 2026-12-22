@@ -1,0 +1,31 @@
+# 홈서버 대시보드를 부팅할 때 켜고, 멈추면 다시 켠다.
+#
+# 홈서버에서 한 번만 등록하면 된다.
+#
+#   sudo cp systemd/dashboard.service /etc/systemd/system/
+#   sudo systemctl enable --now dashboard
+
+[Unit]
+Description=홈서버 대시보드
+# 노트북을 켜면 처음 보이는 화면(tty1)에는 원래 로그인 창(getty)이 뜬다. 그 자리를 대신 쓴다.
+# 노트북에서 직접 로그인하려면 Ctrl+Alt+F2, 대시보드로 돌아오려면 Ctrl+Alt+F1을 누른다.
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+
+[Service]
+# tmux와 SSH 접속은 같은 계정만 읽을 수 있어서 root가 아니라 이 계정으로 켠다.
+User=hyunseop
+ExecStart=/home/hyunseop/developer/homeserver/bin/dashboard -screen
+Restart=always
+RestartSec=3
+
+# 화면과 키보드는 tty1에 연결하고, 오류 메시지는 sudo journalctl -u dashboard 로 본다.
+TTYPath=/dev/tty1
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal
+TTYReset=yes
+TTYVHangup=yes
+
+[Install]
+WantedBy=multi-user.target

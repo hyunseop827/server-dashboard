@@ -1,0 +1,180 @@
+:root {
+  color-scheme: light dark;
+  --page: #f9f9f9;
+  --card: #ffffff;
+  --ink: #191919;
+  --ink-soft: #666666;
+  --line: rgba(11, 11, 11, 0.1);
+  --accent: #257de0;
+  --online: #0aac23;
+  --error: #f07b1a;
+  --offline: #dc3c3d;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b0b0b;
+    --card: #191919;
+    --ink: #efefef;
+    --ink-soft: #9c9c9c;
+    --line: rgba(255, 255, 255, 0.1);
+    --accent: #338ced;
+  }
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+body {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 28px 20px 48px;
+  background: var(--page);
+  color: var(--ink);
+  font: 14px/1.5 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif;
+  word-break: keep-all; /* 한글을 낱말 가운데서 끊지 않는다 */
+  overflow-wrap: anywhere;
+}
+
+/* 머리 부분 */
+header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px 24px;
+}
+h1 { font-size: 24px; line-height: 1.3; }
+h2 { margin: 28px 0 10px; font-size: 15px; }
+h3 { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+.note { font-size: 12px; color: var(--ink-soft); }
+.count { font-weight: 400; }
+
+/* 온라인, 오류, 오프라인 */
+#state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+#state b { display: flex; align-items: center; gap: 7px; font-size: 15px; }
+#state b::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: var(--online);
+  border-radius: 50%;
+}
+/* 색을 구분하기 어려운 사람도 알 수 있게 모양도 바꾼다. */
+#state .error::before { background: var(--error); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+#state .offline::before { background: var(--offline); border-radius: 0; }
+
+/* 오프라인이면 마지막 상태를 흐리게 남겨 둔다. */
+main { transition: opacity 0.2s; }
+main.stale { opacity: 0.45; }
+
+/* 카드 */
+.card {
+  min-width: 0;
+  padding: 16px 18px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.card + .card { margin-top: 12px; }
+.tiles, .pair { display: grid; gap: 12px; }
+.tiles, .pair { margin-top: 12px; }
+.tiles { grid-template-columns: repeat(4, 1fr); }
+.pair { grid-template-columns: 2fr 3fr; }
+.tiles .card, .pair .card { margin-top: 0; }
+.cpu { display: grid; grid-template-columns: 1fr 3fr; gap: 16px 36px; }
+
+.value { font-size: 28px; font-weight: 600; line-height: 1.35; white-space: nowrap; }
+.value small { font-size: 14px; font-weight: 400; color: var(--ink-soft); }
+
+/* 최근 10분 그래프 */
+.trend { display: block; width: 100%; height: 40px; margin: 8px 0; overflow: visible; }
+.trend .area { fill: var(--accent); opacity: 0.1; }
+.trend .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.trend .floor { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.trend .cursor { stroke: var(--ink-soft); stroke-width: 1; vector-effect: non-scaling-stroke; }
+
+/* htop처럼 스레드마다 가로 막대 하나. 왼쪽 열을 다 채운 다음 오른쪽 열로 간다. */
+#threads {
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(var(--rows, 4), auto);
+  grid-auto-columns: 1fr;
+  gap: 10px 28px;
+  margin-top: 12px;
+}
+.thread { display: flex; align-items: center; gap: 10px; font: 13px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.thread span { width: 1.2em; color: var(--ink-soft); }
+.thread b { width: 4ch; font-weight: 500; text-align: right; }
+/* 쓴 만큼 칠한 다음, 8px마다 2px씩 비워서 네모를 늘어놓은 모양으로 만든다. */
+.thread div {
+  flex: 1;
+  height: 16px;
+  background: color-mix(in srgb, var(--accent) 15%, var(--card));
+  /* 너비를 8px의 배수로 줄여서 오른쪽 끝에 잘린 네모가 생기지 않게 한다. */
+  mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px) 0 / calc(round(down, 100%, 8px) - 1px) 100% no-repeat;
+}
+.thread i { display: block; height: 100%; background: var(--accent); }
+
+/* 가로 막대 */
+.meter {
+  --fill: var(--accent);
+  height: 8px;
+  margin: 24px 0;
+  background: color-mix(in srgb, var(--fill) 20%, var(--card));
+  border-radius: 4px;
+}
+.meter i { display: block; height: 100%; background: var(--fill); border-radius: 4px; }
+.meter.error { --fill: var(--error); }
+#disks .extra { margin-top: 14px; }
+#disks .extra + .meter { margin: 6px 0; }
+
+/* 네트워크 */
+.interface + .interface { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.address { font: 600 18px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.address.off { font: inherit; color: var(--ink-soft); }
+#network h3 { margin-top: 6px; font-weight: 400; color: var(--ink); }
+
+/* 표 */
+.row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+table { width: 100%; margin-top: 8px; border-collapse: collapse; table-layout: fixed; }
+th { padding: 6px 12px 6px 0; font-size: 12px; font-weight: 400; text-align: left; color: var(--ink-soft); }
+td { padding: 7px 12px 7px 0; border-top: 1px solid var(--line); vertical-align: top; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+th:last-child, td:last-child { padding-right: 0; }
+.number { text-align: right; font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+td.empty { color: var(--ink-soft); white-space: normal; }
+table + .note { margin-top: 10px; }
+
+#ssh th:nth-child(1) { width: 26%; }
+#ssh th:nth-child(3) { width: 24%; }
+#ssh th:nth-child(4) { width: 16%; }
+#tmux th:nth-child(1) { width: 17%; }
+#tmux th:nth-child(2) { width: 13%; }
+#tmux th:nth-child(4) { width: 24%; }
+#tmux th:nth-child(5) { width: 12%; }
+#processes th:nth-child(2) { width: 9%; }
+#processes th:nth-child(3) { width: 10%; }
+#processes th:nth-child(4) { width: 14%; }
+#processes th:nth-child(5) { width: 13%; padding-left: 24px; }
+#processes td:nth-child(5) { padding-left: 24px; }
+#processes th:nth-child(6) { width: 8%; }
+
+/* 정렬 버튼 */
+.switch { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; }
+.switch button { padding: 3px 10px; font: inherit; font-size: 12px; color: var(--ink-soft); background: none; border: 0; border-radius: 6px; cursor: pointer; }
+.switch button[aria-pressed="true"] { color: var(--ink); font-weight: 600; background: color-mix(in srgb, var(--accent) 16%, var(--card)); }
+
+/* 좁은 화면 */
+@media (max-width: 1080px) {
+  .cpu { grid-template-columns: 1fr 2fr; }
+  .pair { grid-template-columns: 1fr; }
+}
+@media (max-width: 720px) {
+  .cpu { grid-template-columns: 1fr; }
+  #threads { column-gap: 16px; }
+  .tiles { grid-template-columns: repeat(2, 1fr); }
+  .wide { display: none; }
+  #ssh th:nth-child(1), #tmux th:nth-child(1) { width: 34%; }
+  #ssh th:nth-child(4), #tmux th:nth-child(5) { width: 24%; }
+  #processes th:nth-child(2), #processes th:nth-child(3) { width: 23%; }
+}
