@@ -10,16 +10,16 @@ import (
 	"homeserver/internal/packet"
 )
 
-// Server는 home_agent 쪽이다. UDP로 받은 연결을 target(sshd)으로 이어 준다.
+// Server is the home_agent side. It passes connections that arrive over UDP to target (sshd).
 type Server struct {
 	conn   *net.UDPConn
-	target string // 접속할 곳. 패킷으로는 절대 받지 않는다
+	target string // where to connect. This is never read from a packet
 
 	mu       sync.Mutex
 	sessions map[uint64]*Session
 }
 
-// NewServer는 listen에서 UDP를 기다린다. 연결이 오면 target에 접속한다.
+// NewServer waits for UDP on listen. When a connection arrives, it connects to target.
 func NewServer(listen, target string) (*Server, error) {
 	addr, err := net.ResolveUDPAddr("udp4", listen)
 	if err != nil {
@@ -40,7 +40,7 @@ func (s *Server) handle(p *packet.Packet, from netip.AddrPort) {
 	if session == nil && p.Type == packet.Hello {
 		session = newSession(s.conn, p.Session, from)
 		s.sessions[p.Session] = session
-		log.Printf("새 세션 (%s)", from)
+		log.Printf("new session (%s)", from)
 	}
 	s.mu.Unlock()
 
@@ -57,21 +57,21 @@ func (s *Server) handle(p *packet.Packet, from netip.AddrPort) {
 		if st := session.addStream(p.Stream); st != nil {
 			go s.open(session, st)
 		}
-		session.handle(p) // OPEN도 seq 0인 조각이라 ACK를 보내야 한다
+		session.handle(p) // OPEN is a piece too (seq 0), so it needs an ACK
 	case packet.Data, packet.Fin, packet.Ack, packet.AckAsk, packet.Reset:
 		session.handle(p)
 	}
 }
 
-// open은 sshd에 접속해서 연결을 이어 준다. 접속하는 동안 온 패킷은 st.in에서 기다린다.
+// open connects to sshd and passes the data on. Packets that arrive meanwhile wait in st.in.
 func (s *Server) open(session *Session, st *stream) {
 	tcp, err := net.DialTimeout("tcp", s.target, 5*time.Second)
 	if err != nil {
-		log.Printf("연결 %d: %s에 접속 실패: %v", st.id, s.target, err)
+		log.Printf("stream %d: cannot connect to %s: %v", st.id, s.target, err)
 		session.send(packet.Packet{Type: packet.Reset, Stream: st.id, Reason: packet.ReasonDialFailed})
 		session.removeStream(st)
 		return
 	}
-	log.Printf("연결 %d: %s에 접속함", st.id, s.target)
+	log.Printf("stream %d: connected to %s", st.id, s.target)
 	session.run(st, tcp.(*net.TCPConn), false)
 }

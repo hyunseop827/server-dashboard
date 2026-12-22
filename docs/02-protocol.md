@@ -1,121 +1,121 @@
-# 패킷 규칙
+# Packet rules
 
-`mac_proxy`와 `home_agent`가 UDP로 주고받는 내용의 약속이다. 두 프로그램이 이 문서를 똑같이 지켜야 한다.
+This is what `mac_proxy` and `home_agent` agree on when they talk over UDP. Both programs must follow it exactly.
 
-상태: 초안 (2026-12-22), 버전 1
+Status: draft (2026-12-22), version 1
 
-## 예시로 먼저 보기
+## An example first
 
-`ssh`가 데이터 세 조각을 보내는데 1번이 사라진 경우다.
+`ssh` sends three pieces, and piece 1 gets lost.
 
 ```
 mac_proxy                              home_agent
-  OPEN  연결 1, seq 0  ───────────▶   sshd에 접속
-  DATA  연결 1, seq 1  ─────✕         (사라짐)
-  DATA  연결 1, seq 2  ───────────▶   1번이 없으니 보관만 함
-        ◀───────────  ACK  다음에 필요한 번호 1, 받은 번호 [2]
-  DATA  연결 1, seq 1  ───────────▶   1번, 2번을 순서대로 sshd에 넘김
-        ◀───────────  ACK  다음에 필요한 번호 3
+  OPEN  stream 1, seq 0  ─────────▶   connects to sshd
+  DATA  stream 1, seq 1  ───✕         (lost)
+  DATA  stream 1, seq 2  ─────────▶   1 is missing, so 2 is only kept
+        ◀─────────  ACK  next needed 1, received [2]
+  DATA  stream 1, seq 1  ─────────▶   passes 1 and 2 to sshd in order
+        ◀─────────  ACK  next needed 3
 ```
 
-## 세 가지 번호
+## Three kinds of numbers
 
-| 번호 | 뜻 | 다시 보낼 때 |
+| Number | Meaning | When sent again |
 |---|---|---|
-| 연결 번호 | TCP 연결마다 하나. `ssh`와 `scp`를 같이 쓰면 1, 2 | 그대로 |
-| seq | 한 연결 안에서 조각의 순서. 방향마다 따로 0부터 시작 | 그대로 |
-| 패킷 번호 | 보낸 UDP 패킷마다 1씩 증가 | **새 번호** |
+| Stream number | One for each TCP connection. With `ssh` and `scp` at the same time, 1 and 2 | stays the same |
+| seq | Order of the pieces in one stream. Each direction starts from 0 | stays the same |
+| Packet number | Goes up by 1 with every UDP packet | **new number** |
 
-패킷 번호가 따로 있는 이유는 암호화 때문이다. AES-GCM은 같은 번호를 두 번 쓰면 안전하지 않으므로, 다시 보낼 때도 새 번호를 쓴다.
+There is a separate packet number because of encryption. AES-GCM is not safe if a number is used twice, so a piece that is sent again also gets a new number.
 
-## 공통 머리 부분 (18바이트)
+## Header (18 bytes)
 
-숫자는 모두 큰 자리부터 적는다(big-endian).
+All numbers are written with the largest digits first (big-endian).
 
-| 위치 | 크기 | 내용 |
+| Position | Size | Content |
 |---|---|---|
-| 0 | 1 | 버전 (지금은 1) |
-| 1 | 1 | 종류 |
-| 2 | 8 | 세션 번호. `mac_proxy`가 켜질 때 무작위로 만듦 |
-| 10 | 8 | 패킷 번호 |
-| 18 | 나머지 | 종류별 내용 |
+| 0 | 1 | Version (1 for now) |
+| 1 | 1 | Type |
+| 2 | 8 | Session number. `mac_proxy` picks it at random when it starts |
+| 10 | 8 | Packet number |
+| 18 | the rest | Depends on the type |
 
-UDP 내용 전체는 **1,200바이트를 넘기지 않는다.** 데이터 한 조각은 최대 1,150바이트다. 머리 18, 연결 번호와 seq 8, 나중에 붙을 암호화 확인값 16을 더하면 1,192바이트다.
+A UDP packet is **never larger than 1,200 bytes**, and one piece of data has at most 1,150. With the header (18), the stream number and seq (8) and the check value that encryption will add (16), that is 1,192 bytes.
 
-## 종류
+## Types
 
-| 값 | 이름 | 내용 | 뜻 |
+| Value | Name | Content | Meaning |
 |---|---|---|---|
-| 1 | HELLO | 없음 | 세션 시작 요청 |
-| 2 | HELLO_OK | 없음 | 세션 시작 승인 |
-| 3 | NO_SESSION | 없음 | 모르는 세션 번호임 |
-| 4 | PING | 확인용 값 8 | 살아 있는지 확인 |
-| 5 | PONG | 받은 값 8 | PING에 대한 답 |
-| 10 | OPEN | 연결 번호 4, seq 4 | 새 연결. seq는 항상 0 |
-| 11 | DATA | 연결 번호 4, seq 4, 데이터 | 데이터 조각 |
-| 12 | FIN | 연결 번호 4, seq 4 | 이 방향으로 더 보낼 데이터 없음 |
-| 13 | ACK | 연결 번호 4, 다음 번호 4, 한도 4, 개수 2, 받은 seq 목록 | 받았음 |
-| 14 | RESET | 연결 번호 4, 이유 1 | 연결을 바로 끊음 |
-| 15 | ACK_ASK | 연결 번호 4 | 지금 상태를 ACK로 알려 달라 |
+| 1 | HELLO | none | Asks to start a session |
+| 2 | HELLO_OK | none | The session is accepted |
+| 3 | NO_SESSION | none | This session number is not known |
+| 4 | PING | value 8 | Are you there? |
+| 5 | PONG | the same value 8 | Answer to PING |
+| 10 | OPEN | stream 4, seq 4 | New stream. seq is always 0 |
+| 11 | DATA | stream 4, seq 4, data | A piece of data |
+| 12 | FIN | stream 4, seq 4 | No more data in this direction |
+| 13 | ACK | stream 4, next needed 4, limit 4, count 2, list of received seqs | Received |
+| 14 | RESET | stream 4, reason 1 | Ends the stream right away |
+| 15 | ACK_ASK | stream 4 | Send me an ACK with the current state |
 
-## 세션
+## Sessions
 
-1. `mac_proxy`는 HELLO_OK를 받을 때까지 HELLO를 0.5초마다 보낸다.
-2. `home_agent`는 세션 번호로 상대를 구분한다. IP나 포트가 바뀌어도 세션 번호가 같으면 같은 상대다.
-3. `home_agent`가 재시작되면 옛 세션을 모른다. 이때 NO_SESSION을 보내고, `mac_proxy`는 모든 연결을 닫고 새 세션을 만든다.
-4. 25초 동안 보낸 것이 없으면 PING을 보내 공유기의 길을 유지한다.
-5. 2분 동안 아무것도 받지 못하면 세션을 끝낸다.
+1. `mac_proxy` sends HELLO every 0.5 seconds until it gets HELLO_OK.
+2. `home_agent` tells sessions apart by their number. If the IP or port changes but the number is the same, it is the same session.
+3. After a restart `home_agent` does not know the old sessions. It answers with NO_SESSION, and `mac_proxy` closes all connections and makes a new session.
+4. If nothing was sent for 25 seconds, send PING to keep the way through the router open.
+5. If nothing arrives for 2 minutes, end the session.
 
-## 보내는 쪽 규칙
+## Rules for sending
 
-1. OPEN, DATA, FIN은 같은 seq를 이어서 쓴다. 그래서 셋 다 순서와 재전송이 보장된다.
-2. ACK를 받을 때까지 조각을 보관한다.
-3. 정해진 시간 안에 ACK가 없으면 다시 보낸다. 처음은 1초이고, 왕복 시간을 재면서 조정한다. 최소 0.2초다.
-4. 같은 조각을 또 보내야 하면 기다리는 시간을 2배로 늘린다. 최대 3초다.
-5. 왕복 시간은 다시 보낸 적 없는 조각으로만 잰다.
-6. 상대가 ACK로 알려 준 한도 이상의 seq는 보내지 않는다. 첫 ACK 전의 한도는 2,048이다.
-7. 한도에 막혔고 답을 기다리는 조각도 없으면 ACK_ASK를 0.5초마다 보낸다.
-8. 조용한 연결은 1분마다 ACK_ASK를 보낸다. RESET은 다시 보내지 않으므로 사라질 수 있는데, 상대가 이미 끊었다면 이때 RESET이 다시 온다.
-9. 보낼 것이 밀리면 TCP에서 읽기를 멈춘다. 메모리가 계속 늘어나는 것을 막는다.
+1. OPEN, DATA and FIN share one row of seqs. So all three arrive in order and are sent again if lost.
+2. Keep a piece until there is an ACK for it.
+3. If the ACK does not come in time, send the piece again. The time starts at 1 second and follows the measured round trip time. It is at least 0.2 seconds.
+4. If the same piece must be sent again, double the waiting time, up to 3 seconds.
+5. Only measure the round trip time with pieces that were sent once.
+6. Do not send a seq at or above the limit in the ACKs of the other side. Before the first ACK the limit is 2,048.
+7. If the limit stops everything and no piece is waiting for an ACK, send ACK_ASK every 0.5 seconds.
+8. On a quiet stream, send ACK_ASK every minute. A RESET is not sent again, so it can get lost. If the other side has ended the stream, this brings another RESET.
+9. If too much is waiting to be sent, stop reading from TCP. This keeps the memory from growing.
 
-한 번에 답 없이 보내 두는 조각 수는 단계마다 다르다.
+The number of pieces that can be on their way without an ACK depends on the step.
 
-| 단계 | 방식 |
+| Step | How |
 |---|---|
-| 2 | 1개씩 |
-| 4 | 10개로 시작해 ACK를 받을 때마다 늘리고, 조각이 사라지면 절반으로 줄임. 모든 연결이 합쳐서 나눠 씀 |
+| 2 | One at a time |
+| 4 | Starts with 10 and grows with every ACK. Halved when a piece is lost. Shared by all streams |
 
-4단계부터는 뒤 번호 3개가 먼저 도착하면 시간이 되기 전에 바로 다시 보낸다.
+From step 4, a piece is sent again early when 3 later ones have arrived before it.
 
-## 받는 쪽 규칙
+## Rules for receiving
 
-1. 기다리던 번호면 TCP로 넘기고, 보관해 둔 다음 번호도 이어서 넘긴다.
-2. 더 뒤 번호면 보관만 한다.
-3. 이미 받은 번호면 버리고, ACK는 다시 보낸다. 앞서 보낸 ACK가 사라졌을 수 있기 때문이다.
-4. 한도 이상의 번호면 버린다.
-5. OPEN, DATA, FIN을 받으면 ACK를 보낸다. 받은 seq 목록에는 먼저 도착한 뒤 번호만 작은 것부터 최대 64개 적는다.
-6. 한도는 다음에 필요한 번호에 남은 보관 칸 수를 더한 값이다. 연결마다 2,048칸이며, 한 번 알린 한도는 줄이지 않는다.
-7. 밀렸던 보관함이 절반 이상 비면 ACK를 보내 새 한도를 알린다.
+1. If it is the seq needed next, pass it to TCP, and then the kept ones that follow it.
+2. If it is a later seq, only keep it.
+3. If it arrived before, drop it but send the ACK again. The last ACK may have been lost.
+4. If it is at or above the limit, drop it.
+5. Answer OPEN, DATA and FIN with an ACK. The list of received seqs only has those that arrived early, smallest first, at most 64.
+6. The limit is the seq needed next plus the free slots. A stream has 2,048 slots. A limit that was sent is never lowered.
+7. When at least half of the slots have become free again, send an ACK with the new limit.
 
-## 연결 닫기
+## Closing a stream
 
-- 한쪽 TCP가 끝나면 그 방향으로 FIN을 보낸다. 반대 방향은 계속 쓸 수 있다.
-- 양쪽 FIN이 모두 ACK되면 연결이 끝난다. 늦게 온 패킷에 답하려고 30초 동안 기억한 뒤 지운다.
-- `sshd` 접속에 실패하거나 TCP에 오류가 나면 RESET을 보낸다.
-- 이미 끝난 연결 번호의 패킷에는 RESET으로 답한다. 단, RESET에는 RESET으로 답하지 않는다.
-- 처음 보는 연결 번호인데 OPEN이 아니면 무시한다. OPEN이 사라졌거나 늦게 오는 중일 수 있다.
-- 연결 번호는 한 세션 안에서 다시 쓰지 않는다. 끝난 번호로 OPEN이 또 와도 새로 접속하지 않는다.
+- When TCP ends on one side, send FIN in that direction. The other direction still works.
+- The stream ends when both FINs have an ACK. Remember it for 30 seconds to answer late packets, then forget it.
+- If connecting to `sshd` fails or TCP has an error, send RESET.
+- Answer packets for a stream that has ended with RESET. But never answer a RESET with a RESET.
+- Ignore packets for an unknown stream unless they are OPEN. The OPEN may be lost or late.
+- A stream number is used only once in a session. If OPEN arrives again for a stream that has ended, do not connect again.
 
-RESET 이유: 1 = `sshd` 접속 실패, 2 = TCP 오류, 3 = 이미 끝난 연결
+Reasons for RESET: 1 = could not connect to `sshd`, 2 = TCP error, 3 = the stream has already ended
 
-## 확인한 것
+## What is tested
 
-`go test ./...`가 아래를 자동으로 확인한다. 모두 한 컴퓨터 안에서 하는 시험이고, 실제 인터넷 시험은 아니다. 속도 조절은 4단계에서 만들기 때문에 아직 확인하지 않았다.
+`go test ./...` checks the following. All of it runs on one computer, not over the real internet. Speed control comes in step 4, so it is not tested yet.
 
-- `rules_test.go`: 가짜 시계로 재전송, ACK, 한도 규칙만 시험한다. 패킷을 최대 40%까지 버리고, 순서를 섞고, 일부는 두 번 전달해도 내용이 같아야 한다.
-- `tunnel_test.go`: 실제 UDP로 두 프로그램의 코드를 시험한다. 나쁜 네트워크, 사라진 RESET, 여러 번 온 OPEN, `home_agent` 재시작을 다룬다.
+- `rules_test.go`: tests only the rules for resending, ACKs and limits, with a fake clock. Up to 40% of the packets are lost, the order is mixed up and some arrive twice, and still the same data must arrive.
+- `tunnel_test.go`: tests the code of both programs over real UDP. It covers a bad network, a lost RESET, an OPEN that arrives several times and a restart of `home_agent`.
 
-## 아직 정하지 않은 것
+## Still open
 
-- 세션을 끝내는 시간 2분이 적당한가. 맥북을 덮었다 열어도 SSH가 이어지게 하려면 더 길어야 한다.
-- 5단계에서 HELLO와 HELLO_OK를 암호화 키 교환으로 바꾼다. NO_SESSION은 누구나 보낼 수 있으므로 그대로 믿지 않는 규칙이 필요하다.
+- Is 2 minutes right for ending a session? To keep SSH alive while the lid of the Mac is closed, it has to be longer.
+- In step 5, HELLO and HELLO_OK become an exchange of encryption keys. Anyone can send NO_SESSION, so there must be a rule not to simply believe it.

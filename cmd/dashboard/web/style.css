@@ -30,12 +30,11 @@ body {
   padding: 28px 20px 48px;
   background: var(--page);
   color: var(--ink);
-  font: 14px/1.5 system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif;
-  word-break: keep-all; /* 한글을 낱말 가운데서 끊지 않는다 */
+  font: 14px/1.5 system-ui, -apple-system, sans-serif;
   overflow-wrap: anywhere;
 }
 
-/* 머리 부분 */
+/* Header */
 header {
   display: flex;
   flex-wrap: wrap;
@@ -49,7 +48,7 @@ h3 { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
 .note { font-size: 12px; color: var(--ink-soft); }
 .count { font-weight: 400; }
 
-/* 온라인, 오류, 오프라인 */
+/* Online, error, offline */
 #state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 #state b { display: flex; align-items: center; gap: 7px; font-size: 15px; }
 #state b::before {
@@ -59,15 +58,15 @@ h3 { font-size: 13px; font-weight: 600; color: var(--ink-soft); }
   background: var(--online);
   border-radius: 50%;
 }
-/* 색을 구분하기 어려운 사람도 알 수 있게 모양도 바꾼다. */
+/* The shape changes too, for people who cannot tell the colors apart. */
 #state .error::before { background: var(--error); border-radius: 0; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
 #state .offline::before { background: var(--offline); border-radius: 0; }
 
-/* 오프라인이면 마지막 상태를 흐리게 남겨 둔다. */
+/* When offline, the last state stays on the page, but pale. */
 main { transition: opacity 0.2s; }
 main.stale { opacity: 0.45; }
 
-/* 카드 */
+/* Cards */
 .card {
   min-width: 0;
   padding: 16px 18px;
@@ -86,14 +85,14 @@ main.stale { opacity: 0.45; }
 .value { font-size: 28px; font-weight: 600; line-height: 1.35; white-space: nowrap; }
 .value small { font-size: 14px; font-weight: 400; color: var(--ink-soft); }
 
-/* 최근 10분 그래프 */
+/* Graph of the last 10 minutes */
 .trend { display: block; width: 100%; height: 40px; margin: 8px 0; overflow: visible; }
 .trend .area { fill: var(--accent); opacity: 0.1; }
 .trend .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .trend .floor { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .trend .cursor { stroke: var(--ink-soft); stroke-width: 1; vector-effect: non-scaling-stroke; }
 
-/* htop처럼 스레드마다 가로 막대 하나. 왼쪽 열을 다 채운 다음 오른쪽 열로 간다. */
+/* One bar for each thread, like htop. Fill the left column first and then the right one. */
 #threads {
   display: grid;
   grid-auto-flow: column;
@@ -105,17 +104,17 @@ main.stale { opacity: 0.45; }
 .thread { display: flex; align-items: center; gap: 10px; font: 13px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .thread span { width: 1.2em; color: var(--ink-soft); }
 .thread b { width: 4ch; font-weight: 500; text-align: right; }
-/* 쓴 만큼 칠한 다음, 8px마다 2px씩 비워서 네모를 늘어놓은 모양으로 만든다. */
+/* Color the part that is used, then leave out 2px every 8px so that it looks like a row of blocks. */
 .thread div {
   flex: 1;
   height: 16px;
   background: color-mix(in srgb, var(--accent) 15%, var(--card));
-  /* 너비를 8px의 배수로 줄여서 오른쪽 끝에 잘린 네모가 생기지 않게 한다. */
+  /* Make the width a multiple of 8px, so that the last block is not cut off. */
   mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 8px) 0 / calc(round(down, 100%, 8px) - 1px) 100% no-repeat;
 }
 .thread i { display: block; height: 100%; background: var(--accent); }
 
-/* 가로 막대 */
+/* Bars */
 .meter {
   --fill: var(--accent);
   height: 8px;
@@ -128,13 +127,13 @@ main.stale { opacity: 0.45; }
 #disks .extra { margin-top: 14px; }
 #disks .extra + .meter { margin: 6px 0; }
 
-/* 네트워크 */
+/* Network */
 .interface + .interface { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
 .address { font: 600 18px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .address.off { font: inherit; color: var(--ink-soft); }
 #network h3 { margin-top: 6px; font-weight: 400; color: var(--ink); }
 
-/* 표 */
+/* Tables */
 .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 table { width: 100%; margin-top: 8px; border-collapse: collapse; table-layout: fixed; }
 th { padding: 6px 12px 6px 0; font-size: 12px; font-weight: 400; text-align: left; color: var(--ink-soft); }
@@ -159,12 +158,12 @@ table + .note { margin-top: 10px; }
 #processes td:nth-child(5) { padding-left: 24px; }
 #processes th:nth-child(6) { width: 8%; }
 
-/* 정렬 버튼 */
+/* Sort buttons */
 .switch { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; }
 .switch button { padding: 3px 10px; font: inherit; font-size: 12px; color: var(--ink-soft); background: none; border: 0; border-radius: 6px; cursor: pointer; }
 .switch button[aria-pressed="true"] { color: var(--ink); font-weight: 600; background: color-mix(in srgb, var(--accent) 16%, var(--card)); }
 
-/* 좁은 화면 */
+/* Narrow screens */
 @media (max-width: 1080px) {
   .cpu { grid-template-columns: 1fr 2fr; }
   .pair { grid-template-columns: 1fr; }

@@ -1,25 +1,25 @@
 <!doctype html>
-<html lang="ko">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>홈서버</title>
+  <title>Home server</title>
   <link rel="icon" href="icon.svg">
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
 </head>
 <body>
-  <!-- 빈칸은 app.js가 채운다. -->
+  <!-- app.js fills in the blanks. -->
   <header>
     <div>
-      <h1 id="host">홈서버</h1>
-      <p id="about" class="note">상태를 읽는 중</p>
+      <h1 id="host">Home server</h1>
+      <p id="about" class="note">Reading the state</p>
     </div>
     <p id="state" aria-live="polite"></p>
   </header>
 
   <main id="main">
-    <h2>서버 상태</h2>
+    <h2>Server</h2>
     <section class="card cpu">
       <div>
         <h3>CPU</h3>
@@ -28,29 +28,29 @@
         <p id="cpu-note" class="note"></p>
       </div>
       <div>
-        <h3 id="threads-title">스레드</h3>
+        <h3 id="threads-title">Threads</h3>
         <div id="threads"></div>
       </div>
     </section>
     <div class="tiles">
       <section class="card">
-        <h3>메모리</h3>
+        <h3>Memory</h3>
         <p id="memory" class="value">–</p>
         <svg id="memory-trend" class="trend" role="img"></svg>
         <p id="memory-note" class="note"></p>
       </section>
       <section class="card">
-        <h3>CPU 온도</h3>
+        <h3>CPU temperature</h3>
         <p id="temp" class="value">–</p>
         <svg id="temp-trend" class="trend" role="img"></svg>
         <p id="temp-note" class="note"></p>
       </section>
       <section class="card">
-        <h3>디스크</h3>
+        <h3>Disk</h3>
         <div id="disks"></div>
       </section>
       <section class="card">
-        <h3>배터리</h3>
+        <h3>Battery</h3>
         <p id="battery" class="value">–</p>
         <div id="battery-meter" class="meter"><i></i></div>
         <p id="battery-note" class="note"></p>
@@ -59,39 +59,39 @@
 
     <div class="pair">
       <section class="card">
-        <h3>네트워크</h3>
+        <h3>Network</h3>
         <div id="network"></div>
       </section>
       <section class="card">
-        <h3>SSH 접속 <span id="ssh-count" class="count"></span></h3>
+        <h3>SSH <span id="ssh-count" class="count"></span></h3>
         <table id="ssh">
-          <thead><tr><th>어디서</th><th>하는 일</th><th class="wide">계정</th><th class="number">접속한 지</th></tr></thead>
+          <thead><tr><th>From</th><th>Doing</th><th class="wide">User</th><th class="number">Connected</th></tr></thead>
           <tbody></tbody>
         </table>
       </section>
     </div>
 
-    <h2>작업 상태</h2>
+    <h2>Work</h2>
     <section class="card">
       <h3>tmux <span id="tmux-count" class="count"></span></h3>
       <table id="tmux">
-        <thead><tr><th>세션</th><th class="wide">창</th><th>돌고 있는 것</th><th class="wide">폴더</th><th class="number">마지막 움직임</th></tr></thead>
+        <thead><tr><th>Session</th><th class="wide">Window</th><th>Running</th><th class="wide">Folder</th><th class="number">Last change</th></tr></thead>
         <tbody></tbody>
       </table>
     </section>
     <section class="card">
       <div class="row">
-        <h3>프로세스 <span id="process-count" class="count"></span></h3>
-        <div class="switch" role="group" aria-label="정렬">
-          <button type="button" data-sort="cpu" aria-pressed="true">CPU순</button>
-          <button type="button" data-sort="memory" aria-pressed="false">메모리순</button>
+        <h3>Processes <span id="process-count" class="count"></span></h3>
+        <div class="switch" role="group" aria-label="Sort">
+          <button type="button" data-sort="cpu" aria-pressed="true">By CPU</button>
+          <button type="button" data-sort="memory" aria-pressed="false">By memory</button>
         </div>
       </div>
       <table id="processes">
-        <thead><tr><th>명령</th><th class="number">CPU</th><th class="number">메모리</th><th class="number wide">켜진 지</th><th class="wide">계정</th><th class="number wide">PID</th></tr></thead>
+        <thead><tr><th>Command</th><th class="number">CPU</th><th class="number">Memory</th><th class="number wide">Running for</th><th class="wide">User</th><th class="number wide">PID</th></tr></thead>
         <tbody></tbody>
       </table>
-      <p class="note">CPU는 스레드 하나를 다 쓰면 100%예요. 여러 개를 쓰면 100%를 넘어요.</p>
+      <p class="note">100% CPU is one full thread. A program that uses several threads can go over 100%.</p>
     </section>
   </main>
 </body>

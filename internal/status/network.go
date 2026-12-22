@@ -11,24 +11,24 @@ import (
 	"strings"
 )
 
-// Interface는 와이파이 카드나 랜 포트 하나다.
+// Interface is one Wi-Fi card or LAN port.
 type Interface struct {
 	Name    string   `json:"name"`
 	Kind    string   `json:"kind"` // wifi, lan, virtual
 	Up      bool     `json:"up"`
 	IPs     []string `json:"ips"`
-	MAC     string   `json:"mac"`     // 공유기에서 IP를 고정할 때 필요하다
-	Gateway string   `json:"gateway"` // 이 카드로 닿는 공유기 주소
-	Signal  float64  `json:"signal"`  // 와이파이 세기 (dBm). 0에 가까울수록 세다. 모르면 0
-	Receive float64  `json:"receive"` // 1초에 받는 바이트
-	Send    float64  `json:"send"`    // 1초에 보내는 바이트
+	MAC     string   `json:"mac"`     // needed to give it a fixed IP in the router
+	Gateway string   `json:"gateway"` // address of the router behind this card
+	Signal  float64  `json:"signal"`  // Wi-Fi strength (dBm). Closer to 0 is stronger, 0 if unknown
+	Receive float64  `json:"receive"` // bytes received in a second
+	Send    float64  `json:"send"`    // bytes sent in a second
 }
 
 type traffic struct {
 	received, sent uint64
 }
 
-// readTraffic은 켜진 뒤로 주고받은 바이트를 읽는다.
+// readTraffic reads the bytes received and sent since boot.
 func readTraffic(dir string) map[string]traffic {
 	list := make(map[string]traffic)
 	paths, _ := filepath.Glob(filepath.Join(dir, "*"))
@@ -47,7 +47,7 @@ func readNetwork(before, now counters) []Interface {
 	signals := readSignals("/proc/net/wireless")
 	interfaces, _ := net.Interfaces()
 	for _, card := range interfaces {
-		if card.Flags&net.FlagLoopback != 0 { // 자기 자신과 통신하는 가짜 카드
+		if card.Flags&net.FlagLoopback != 0 { // not a real card, only for talking to itself
 			continue
 		}
 		i := Interface{
@@ -61,7 +61,7 @@ func readNetwork(before, now counters) []Interface {
 		}
 		addrs, _ := card.Addrs()
 		for _, addr := range addrs {
-			// fe80으로 시작하는 주소는 어느 기기에나 있고 접속할 때 쓰지 않는다.
+			// Every device has an address that starts with fe80. It is not used to connect.
 			if ip, ok := addr.(*net.IPNet); ok && !ip.IP.IsLinkLocalUnicast() {
 				i.IPs = append(i.IPs, ip.IP.String())
 			}
@@ -76,7 +76,7 @@ func readNetwork(before, now counters) []Interface {
 		}
 		list = append(list, i)
 	}
-	// 연결된 것을 앞에 둔다.
+	// Connected ones come first.
 	slices.SortStableFunc(list, func(a, b Interface) int {
 		return min(1, len(b.IPs)) - min(1, len(a.IPs))
 	})
@@ -87,7 +87,7 @@ func interfaceKind(dir, name string) string {
 	if exists(dir, name, "wireless") {
 		return "wifi"
 	}
-	if exists(dir, name, "device") { // 실제 장치가 있으면 랜 포트다
+	if exists(dir, name, "device") { // with a real device behind it, it is a LAN port
 		return "lan"
 	}
 	return "virtual"
@@ -98,7 +98,7 @@ func exists(path ...string) bool {
 	return err == nil
 }
 
-// readGateways는 목적지가 0인 줄(그 밖의 모든 주소)이 어디로 가는지 찾는다. 그곳이 공유기다.
+// readGateways finds where destination 0 (all other addresses) goes. That is the router.
 //
 //	Iface  Destination  Gateway   ...
 //	wlo1   00000000     0100A8C0  ...
@@ -116,7 +116,7 @@ func readGateways(path string) map[string]string {
 	return gateways
 }
 
-// readSignals는 와이파이 카드마다 신호 세기를 읽는다.
+// readSignals reads the signal strength of each Wi-Fi card.
 //
 //	wlo1: 0000   58.  -52.  -256 ...
 func readSignals(path string) map[string]float64 {
@@ -129,8 +129,8 @@ func readSignals(path string) map[string]float64 {
 	return signals
 }
 
-// parseIP는 /proc/net에 적힌 주소를 읽는다. 192.168.0.1은 0100A8C0으로 적혀 있다.
-// 커널이 4바이트씩 묶어서 거꾸로 적기 때문에, 읽을 때 다시 뒤집는다.
+// parseIP reads an address from /proc/net. 192.168.0.1 is written as 0100A8C0 there.
+// The kernel writes every 4 bytes backwards, so this turns them around again.
 func parseIP(s string) (netip.Addr, error) {
 	var b []byte
 	for ; len(s) >= 8; s = s[8:] {

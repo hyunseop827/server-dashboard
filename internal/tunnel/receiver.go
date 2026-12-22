@@ -7,41 +7,42 @@ import (
 	"homeserver/internal/packet"
 )
 
-// slots는 연결 하나가 보관할 수 있는 조각 수다.
+// slots is the number of pieces that one stream can keep.
 const slots = 2048
 
-// receiver는 받는 쪽 규칙이다. 뒤죽박죽 도착한 조각을 seq 순서로 세운다.
-// sender처럼 네트워크를 직접 쓰지 않는다.
+// receiver has the rules of the receiving side. It puts pieces that arrive mixed up in seq order.
+// Like sender, it does not use the network itself.
 type receiver struct {
 	slots uint32
-	next  uint32                    // 다음에 필요한 seq
-	early map[uint32]*packet.Packet // 먼저 도착해서 앞 번호를 기다리는 조각
-	queue []*packet.Packet          // 순서가 맞아서 TCP에 쓰기만 하면 되는 조각
-	told  uint32                    // 상대에게 마지막으로 알린 한도
-	ended bool                      // FIN까지 TCP에 넘겼다
+	next  uint32                    // the seq needed next
+	early map[uint32]*packet.Packet // pieces that arrived early and wait for the ones before them
+	queue []*packet.Packet          // pieces in the right order, ready to be written to TCP
+	told  uint32                    // the last limit that the other side was told
+	ended bool                      // everything up to FIN was given to TCP
 }
 
 func newReceiver(slots uint32) *receiver {
 	return &receiver{slots: slots, told: slots, early: make(map[uint32]*packet.Packet)}
 }
 
-// limit은 받을 수 있는 한도다. TCP에 넘긴 만큼 칸이 비어서 늘어난다.
+// limit is how far the other side may send. It grows as pieces go to TCP and slots become free.
 func (r *receiver) limit() uint32 { return r.next - uint32(len(r.queue)) + r.slots }
 
-// add는 받은 조각을 제자리에 넣는다.
+// add puts a piece that arrived in its place.
 func (r *receiver) add(p *packet.Packet) {
 	if p.Seq < r.next || p.Seq >= r.limit() {
-		return // 이미 받은 조각이거나, 보관할 칸이 없다
+		return // it arrived before, or there is no slot for it
 	}
 	r.early[p.Seq] = p
-	for r.early[r.next] != nil { // 기다리던 번호부터 이어지는 만큼 줄을 세운다
+	for r.early[r.next] != nil { // line up everything that now follows without a gap
 		r.queue = append(r.queue, r.early[r.next])
 		delete(r.early, r.next)
 		r.next++
 	}
 }
 
-// pop은 맨 앞 조각을 TCP에 넘긴 뒤에 부른다. 칸이 많이 비어서 상대에게 알려야 하면 true다.
+// pop is called after the first piece was given to TCP. It returns true when so many slots became
+// free that the other side should be told.
 func (r *receiver) pop() bool {
 	if r.queue[0].Type == packet.Fin {
 		r.ended = true
@@ -51,7 +52,7 @@ func (r *receiver) pop() bool {
 	return r.limit()-r.told >= r.slots/2
 }
 
-// ack는 지금까지 무엇을 받았는지 알리는 패킷이다.
+// ack is the packet that tells what has arrived so far.
 func (r *receiver) ack() packet.Packet {
 	r.told = r.limit()
 	got := slices.Sorted(maps.Keys(r.early))

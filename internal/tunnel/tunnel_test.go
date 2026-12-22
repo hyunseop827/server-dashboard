@@ -15,13 +15,13 @@ import (
 	"homeserver/internal/packet"
 )
 
-// 시험이 빨리 끝나도록 기다리는 시간을 줄인다.
+// Make the waiting times shorter so that the tests end quickly.
 func init() {
 	lingerTime = time.Second
 	askWhenQuiet = 500 * time.Millisecond
 }
 
-// startTCP는 sshd 대신 쓰는 서버다. 접속이 올 때마다 handle을 부른다.
+// startTCP is a server to use instead of sshd. It calls handle for every connection.
 func startTCP(t *testing.T, handle func(*net.TCPConn)) string {
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
@@ -40,7 +40,7 @@ func startTCP(t *testing.T, handle func(*net.TCPConn)) string {
 	return ln.Addr().String()
 }
 
-// startEcho는 받은 내용을 그대로 돌려주는 서버다.
+// startEcho is a server that sends back what it receives.
 func startEcho(t *testing.T) string {
 	return startTCP(t, func(c *net.TCPConn) { io.Copy(c, c); c.Close() })
 }
@@ -55,7 +55,7 @@ func startServer(t *testing.T, listen, target string) *Server {
 	return s
 }
 
-// startClient는 mac_proxy처럼 TCP를 기다리고 그 주소를 돌려준다.
+// startClient waits for TCP like mac_proxy does and returns its address.
 func startClient(t *testing.T, server string) (string, *Client) {
 	c, err := NewClient(server)
 	if err != nil {
@@ -70,8 +70,8 @@ func startClient(t *testing.T, server string) (string, *Client) {
 	return ln.Addr().String(), c
 }
 
-// startBridge는 두 프로그램 사이에 끼우는 다리다. 지나가는 패킷마다 plan을 불러서
-// 돌려받은 시간 뒤에 전달한다. 빈 목록이면 버리고, 시간이 2개면 두 번 전달한다.
+// startBridge is a bridge between the two programs. For each packet it asks plan when to deliver it.
+// An empty list means that the packet is lost, and two times mean that it is delivered twice.
 func startBridge(t *testing.T, server string, plan func(packet.Type) []time.Duration) string {
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
 	if err != nil {
@@ -100,7 +100,7 @@ func startBridge(t *testing.T, server string, plan func(packet.Type) []time.Dura
 	return conn.LocalAddr().String()
 }
 
-// echo는 보낸 내용이 그대로 돌아오는지 확인한다.
+// echo checks that what was sent comes back unchanged.
 func echo(addr string, msg []byte) error {
 	c, err := net.Dial("tcp4", addr)
 	if err != nil {
@@ -117,7 +117,7 @@ func echo(addr string, msg []byte) error {
 		return err
 	}
 	if !bytes.Equal(got, msg) {
-		return fmt.Errorf("%d바이트를 보냈는데 받은 %d바이트가 다름", len(msg), len(got))
+		return fmt.Errorf("sent %d bytes, but the %d bytes that came back are different", len(msg), len(got))
 	}
 	return nil
 }
@@ -128,16 +128,16 @@ func echoMany(t *testing.T, addr string, count, size int) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			msg := bytes.Repeat([]byte(fmt.Sprintf("연결 %d ", i)), size/10)
+			msg := bytes.Repeat([]byte(fmt.Sprintf("stream %d ", i)), size/10)
 			if err := echo(addr, msg); err != nil {
-				t.Errorf("연결 %d: %v", i, err)
+				t.Errorf("stream %d: %v", i, err)
 			}
 		}()
 	}
 	wg.Wait()
 }
 
-// expectNoStreams는 끝난 연결이 잠시 뒤에 모두 지워지는지 확인한다.
+// expectNoStreams checks that streams that ended are removed after a while.
 func expectNoStreams(t *testing.T, name string, s *Session) {
 	left := 0
 	for range 50 {
@@ -154,10 +154,10 @@ func expectNoStreams(t *testing.T, name string, s *Session) {
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	t.Errorf("%s에 연결 %d개가 남음", name, left)
+	t.Errorf("%s still has %d streams", name, left)
 }
 
-// 여러 연결을 동시에 써도 서로 섞이지 않고, 끝나면 지워져야 한다.
+// Many connections at the same time must not get mixed up, and must be removed at the end.
 func TestManyConnections(t *testing.T) {
 	server := startServer(t, "127.0.0.1:0", startEcho(t))
 	addr, client := startClient(t, server.conn.LocalAddr().String())
@@ -169,7 +169,7 @@ func TestManyConnections(t *testing.T) {
 	}
 }
 
-// 패킷을 버리고, 순서를 섞고, 두 번 전달해도 내용이 그대로 도착해야 한다.
+// Even if packets are lost, mixed up or delivered twice, the same data must arrive.
 func TestBadNetwork(t *testing.T) {
 	server := startServer(t, "127.0.0.1:0", startEcho(t))
 	var dropped, doubled atomic.Int32
@@ -188,9 +188,9 @@ func TestBadNetwork(t *testing.T) {
 	})
 	addr, client := startClient(t, bridge)
 	echoMany(t, addr, 10, 4_000)
-	t.Logf("버린 패킷 %d개, 두 번 전달한 패킷 %d개", dropped.Load(), doubled.Load())
+	t.Logf("%d packets lost, %d delivered twice", dropped.Load(), doubled.Load())
 	if dropped.Load() == 0 || doubled.Load() == 0 {
-		t.Error("네트워크가 나쁘지 않았음. 시험이 제대로 되지 않음")
+		t.Error("the network was not bad, so this did not test anything")
 	}
 
 	expectNoStreams(t, "mac_proxy", client.session)
@@ -199,18 +199,18 @@ func TestBadNetwork(t *testing.T) {
 	}
 }
 
-// 끊었다는 알림(RESET)이 사라져도 맥북 쪽 연결이 영원히 남으면 안 된다.
+// Even if the message that the connection ended (RESET) gets lost, the Mac side must not stay open.
 func TestLostReset(t *testing.T) {
 	target := startTCP(t, func(c *net.TCPConn) {
 		c.Read(make([]byte, 1))
-		c.SetLinger(0) // 정상 종료가 아니라 오류로 끊는다
+		c.SetLinger(0) // end with an error, not in the normal way
 		c.Close()
 	})
 	server := startServer(t, "127.0.0.1:0", target)
 	var lost atomic.Bool
 	bridge := startBridge(t, server.conn.LocalAddr().String(), func(kind packet.Type) []time.Duration {
 		if kind == packet.Reset && lost.CompareAndSwap(false, true) {
-			return nil // 첫 RESET만 버린다
+			return nil // only lose the first RESET
 		}
 		return []time.Duration{0}
 	})
@@ -218,11 +218,11 @@ func TestLostReset(t *testing.T) {
 
 	expectClosed(t, addr, "x")
 	if !lost.Load() {
-		t.Error("RESET이 사라진 적이 없음. 시험이 제대로 되지 않음")
+		t.Error("no RESET was lost, so this did not test anything")
 	}
 }
 
-// expectClosed는 addr에 접속해서 msg를 보내면 3초 안에 연결이 끊기는지 확인한다.
+// expectClosed connects to addr, sends msg and checks that the connection ends within 3 seconds.
 func expectClosed(t *testing.T, addr, msg string) {
 	c, err := net.Dial("tcp4", addr)
 	if err != nil {
@@ -233,11 +233,11 @@ func expectClosed(t *testing.T, addr, msg string) {
 	io.WriteString(c, msg)
 	_, err = c.Read(make([]byte, 1))
 	if ne, ok := err.(net.Error); err == nil || (ok && ne.Timeout()) {
-		t.Errorf("연결이 끊기지 않음: %v", err)
+		t.Errorf("the connection did not end: %v", err)
 	}
 }
 
-// sshd에 접속할 수 없으면 기다리지 않고 바로 끊어야 한다.
+// If it cannot connect to sshd, it must end right away and not wait.
 func TestTargetDown(t *testing.T) {
 	ln, _ := net.Listen("tcp4", "127.0.0.1:0")
 	closed := ln.Addr().String()
@@ -248,13 +248,14 @@ func TestTargetDown(t *testing.T) {
 	expectClosed(t, addr, "")
 }
 
-// 같은 OPEN이 여러 번 와도 sshd에는 한 번만 접속해야 한다. 연결이 끝난 뒤에 와도 마찬가지다.
+// Even if the same OPEN arrives several times, it must connect to sshd only once. This also goes for
+// an OPEN that arrives after the stream has ended.
 func TestOpenOnce(t *testing.T) {
 	var opened atomic.Int32
 	target := startTCP(t, func(c *net.TCPConn) { opened.Add(1); io.Copy(io.Discard, c); c.Close() })
 	server := startServer(t, "127.0.0.1:0", target)
 
-	// mac_proxy 대신 패킷을 직접 만들어 보낸다.
+	// Make and send the packets here instead of using mac_proxy.
 	conn, err := net.Dial("udp4", server.conn.LocalAddr().String())
 	if err != nil {
 		t.Fatal(err)
@@ -270,7 +271,7 @@ func TestOpenOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got, _ := packet.Decode(buf[:n]); got == nil || got.Type != want {
-			t.Fatalf("종류 %d을 보냈더니 %+v가 옴. 기대한 종류는 %d", p.Type, got, want)
+			t.Fatalf("sent type %d and got %+v, want type %d", p.Type, got, want)
 		}
 	}
 
@@ -284,26 +285,26 @@ func TestOpenOnce(t *testing.T) {
 	ask(packet.Packet{Type: packet.Open, Stream: 1}, packet.Reset)
 	time.Sleep(100 * time.Millisecond)
 	if n := opened.Load(); n != 1 {
-		t.Errorf("sshd에 %d번 접속함", n)
+		t.Errorf("connected to sshd %d times", n)
 	}
 }
 
-// home_agent를 껐다 켜도 mac_proxy가 알아서 다시 연결해야 한다.
+// When home_agent restarts, mac_proxy must connect again by itself.
 func TestServerRestart(t *testing.T) {
 	target := startEcho(t)
 	first := startServer(t, "127.0.0.1:0", target)
 	listen := first.conn.LocalAddr().String()
 	addr, _ := startClient(t, listen)
-	if err := echo(addr, []byte("처음")); err != nil {
+	if err := echo(addr, []byte("first")); err != nil {
 		t.Fatal(err)
 	}
 
 	first.conn.Close()
 	startServer(t, listen, target)
 
-	echo(addr, []byte("이 연결은 끊겨도 된다")) // 이때 재시작된 것을 알게 된다
+	echo(addr, []byte("this one may fail")) // this is when it notices the restart
 	time.Sleep(200 * time.Millisecond)
-	if err := echo(addr, []byte("다시")); err != nil {
-		t.Errorf("재시작 뒤 연결 실패: %v", err)
+	if err := echo(addr, []byte("again")); err != nil {
+		t.Errorf("cannot connect after the restart: %v", err)
 	}
 }

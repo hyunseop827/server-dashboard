@@ -9,21 +9,21 @@ import (
 	"strings"
 )
 
-// SSH는 지금 연결된 SSH 접속 하나다.
+// SSH is one SSH connection that is open now.
 type SSH struct {
-	From    string  `json:"from"`    // 접속한 기기의 IP
-	User    string  `json:"user"`    // 로그인한 계정. 모르면 빈 문자열
-	TTY     string  `json:"tty"`     // 터미널 이름. scp처럼 화면이 없는 접속은 빈 문자열
-	Command string  `json:"command"` // 지금 돌고 있는 프로그램. 포트 연결만 하면 빈 문자열
-	Waiting bool    `json:"waiting"` // 셸이 명령을 기다리는 중인지
-	Seconds float64 `json:"seconds"` // 접속한 지 몇 초
+	From    string  `json:"from"`    // IP of the device that connected
+	User    string  `json:"user"`    // account, "" if unknown
+	TTY     string  `json:"tty"`     // name of the terminal, "" for connections without a screen such as scp
+	Command string  `json:"command"` // program running now, "" if it only forwards a port
+	Waiting bool    `json:"waiting"` // the shell is waiting for a command
+	Seconds float64 `json:"seconds"` // seconds since it connected
 }
 
-// readPeers는 이 컴퓨터의 port에 지금 연결된 상대를 모두 찾는다.
-// /proc/net/tcp에는 TCP 연결이 한 줄에 하나씩 있다.
+// readPeers finds everyone who is connected to a port of this computer.
+// /proc/net/tcp has one TCP connection on each line.
 //
 //	sl  local_address  rem_address    st ...
-//	 0: 0A00A8C0:0016  0500A8C0:CFDB  01 ...   (0016은 22번 포트, 01은 연결됨)
+//	 0: 0A00A8C0:0016  0500A8C0:CFDB  01 ...   (0016 is port 22, 01 is connected)
 func readPeers(port uint16, paths ...string) []netip.AddrPort {
 	var peers []netip.AddrPort
 	for _, path := range paths {
@@ -52,24 +52,24 @@ func parseAddrPort(s string) (netip.AddrPort, error) {
 	return netip.AddrPortFrom(addr, uint16(n)), err
 }
 
-// findSSH는 연결마다 누가 무엇을 하는지 찾는다.
+// findSSH finds who is doing what on each connection.
 //
-// sshd는 접속마다 프로그램을 하나 켜고(보통 bash), 상대의 주소를 SSH_CONNECTION이라는
-// 환경 변수로 알려 준다. 그래서 sshd가 켠 프로그램의 환경 변수를 읽으면 연결과 짝지을 수 있다.
+// sshd starts one program for each connection (usually bash) and tells it the other address in
+// the environment variable SSH_CONNECTION. Reading that variable shows which belongs to which.
 func findSSH(proc string, peers []netip.AddrPort, processes map[int]process, uptime float64) []SSH {
 	list := []SSH{}
-	rest := slices.Clone(peers) // 아직 짝짓지 못한 연결
-	var hidden []SSH            // 아직 짝짓지 못한 프로그램
+	rest := slices.Clone(peers) // connections without a program so far
+	var hidden []SSH            // programs without a connection so far
 	for _, p := range processes {
 		if !isSSHD(processes[p.parent]) || isSSHD(p) {
 			continue
 		}
 		c := SSH{User: owner(proc, p.pid), Command: commandLine(proc, frontOf(p, processes)), Seconds: p.age(uptime)}
-		c.Waiting = strings.HasPrefix(c.Command, "-") // 로그인한 셸은 "-bash"처럼 -로 시작한다
+		c.Waiting = strings.HasPrefix(c.Command, "-") // a login shell starts with -, like "-bash"
 
 		env := readEnv(proc, p.pid)
 		c.TTY = strings.TrimPrefix(env["SSH_TTY"], "/dev/")
-		// "192.168.0.5 53211 192.168.0.10 22": 상대 주소와 포트, 내 주소와 포트
+		// "192.168.0.5 53211 192.168.0.10 22": their address and port, my address and port
 		if f := strings.Fields(env["SSH_CONNECTION"]); len(f) == 4 {
 			peer, _ := netip.ParseAddrPort(net.JoinHostPort(f[0], f[1]))
 			c.From = peer.Addr().String()
@@ -80,8 +80,8 @@ func findSSH(proc string, peers []netip.AddrPort, processes map[int]process, upt
 		}
 	}
 
-	// scp와 SFTP를 맡는 sftp-server는 환경 변수를 숨긴다. 다른 계정의 프로그램도 읽을 수 없다.
-	// 이런 것은 남은 연결과 짝짓는다. 남은 연결이 모두 같은 기기에서 왔을 때만 확실하다.
+	// sftp-server, which handles scp and SFTP, hides its variables. Programs of other accounts cannot
+	// be read either. They get the connections that are left, if those all come from one device.
 	sameDevice := !slices.ContainsFunc(rest, func(r netip.AddrPort) bool { return r.Addr() != rest[0].Addr() })
 	for i, peer := range rest {
 		var c SSH
@@ -97,15 +97,15 @@ func findSSH(proc string, peers []netip.AddrPort, processes map[int]process, upt
 	return list
 }
 
-// 접속을 맡는 프로그램들이다. OpenSSH 9.8부터는 sshd-session처럼 이름이 나뉘었다.
+// These programs handle connections. Since OpenSSH 9.8 there are several, such as sshd-session.
 func isSSHD(p process) bool { return strings.HasPrefix(p.name, "sshd") }
 
-// frontOf는 p의 터미널 맨 앞에서 돌고 있는 프로그램을 찾는다. 그것이 지금 하는 일이다.
+// frontOf finds the program in the foreground of p's terminal. That is what is being done now.
 func frontOf(p process, processes map[int]process) process {
 	if front, ok := processes[p.foreground]; ok {
 		return front
 	}
-	// "cat 파일 | less"에서 cat이 먼저 끝난 경우다. 같은 묶음에 남아 있는 less를 찾는다.
+	// In "cat file | less", cat ends first. Find less, which is still there in the same group.
 	front := p
 	for _, other := range processes {
 		if other.group == p.foreground && (front.pid == p.pid || other.pid < front.pid) {
@@ -115,7 +115,7 @@ func frontOf(p process, processes map[int]process) process {
 	return front
 }
 
-// readEnv는 프로그램의 환경 변수를 읽는다. "이름=값"이 0바이트로 구분되어 있다.
+// readEnv reads the environment variables of a program: "name=value" with zero bytes in between.
 func readEnv(proc string, pid int) map[string]string {
 	env := make(map[string]string)
 	for _, line := range strings.Split(readText(proc, strconv.Itoa(pid), "environ"), "\x00") {

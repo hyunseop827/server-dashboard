@@ -1,60 +1,60 @@
-# 단계별 계획
+# Plan
 
-한 단계의 완료 기준을 통과한 뒤 다음 단계로 간다.
+Go to the next step only after the goal of the current one is reached.
 
-상태: 초안 (2026-12-22)
+Status: draft (2026-12-22)
 
-| 단계 | 만들 것 | 완료 기준 |
+| Step | What to build | Goal |
 |---|---|---|
-| 0 | 준비 | 비밀번호 없이 홈서버에 `ssh` 접속 |
-| 1 | 맥북 한 대에서 두 프로그램 연결 | 우리 프로그램을 거쳐 홈서버에 `ssh` 접속 |
-| 2 | 번호, ACK, 재전송 | 패킷 10%를 버려도 `ssh`가 안 끊김 |
-| 3 | `home_agent`를 홈서버로 이동 | 집 와이파이에서 `ssh`와 `scp` 성공 |
-| 4 | 여러 조각을 한꺼번에 보내기 | 1GB 전송 속도가 직접 `scp`의 절반 이상 |
-| 5 | 암호화 | 등록한 맥북만 접속됨 |
-| 6 | 홀펀칭과 Worker | 밖의 와이파이에서 접속 성공 |
-| 7 | 중계와 자동 실행 | 직통이 막혀도 접속되고, 재부팅해도 켜짐 |
+| 0 | Preparation | `ssh` to the home server without a password |
+| 1 | Both programs on one Mac | `ssh` to the home server through our programs |
+| 2 | Numbers, ACKs, sending again | `ssh` survives when 10% of the packets are lost |
+| 3 | `home_agent` on the home server | `ssh` and `scp` work on the home Wi-Fi |
+| 4 | Many pieces at a time | Sending 1GB is at least half as fast as plain `scp` |
+| 5 | Encryption | Only the registered Mac can connect |
+| 6 | Hole punching and the Worker | Connect from a Wi-Fi outside the home |
+| 7 | Relay and automatic start | Connects even if the direct way is blocked, and runs after a reboot |
 
-**5단계를 끝내기 전에는 집 밖으로 길을 열지 않는다.**
+**Do not open a way in from outside the home before step 5 is done.**
 
-## 0단계: 준비
+## Step 0: Preparation
 
-- [x] 맥북에 Go 설치: `brew install go`
-- [x] SSH 키 준비 (기존 키 사용)
-- [x] 홈서버에 키 등록: `ssh-copy-id hyunseop@192.168.0.10`
-- [x] 비밀번호 없이 접속되는지 확인: `ssh hyunseop@192.168.0.10`
-- [ ] 키 접속이 확인된 뒤 비밀번호 로그인 끄기 (아래 참고)
-- [x] 홈서버 CPU 종류 확인: `x86_64` (3단계 명령을 그대로 씀)
-- [ ] 공유기에서 홈서버 IP를 `192.168.0.10`으로 고정
-- [ ] 노트북을 덮어도 안 꺼지게 설정
-- [ ] 집 NAT 검사: 같은 UDP 소켓으로 STUN 서버 두 곳에 물어 포트가 같은지 확인. 다르면 직통이 어려우므로 7단계의 중계를 앞당김
-- [ ] (추천) 비상용으로 홈서버에 Tailscale 설치
+- [x] Install Go on the Mac: `brew install go`
+- [x] Get an SSH key (uses the existing one)
+- [x] Register the key on the home server: `ssh-copy-id hyunseop@192.168.0.10`
+- [x] Check that it connects without a password: `ssh hyunseop@192.168.0.10`
+- [ ] Turn off password login once the key works (see below)
+- [x] Check the CPU of the home server: `x86_64`
+- [ ] Set a fixed IP for the home server in the router: `192.168.0.10`
+- [x] Keep the laptop on when the lid is closed (see below)
+- [ ] Check the NAT at home: ask two STUN servers from the same UDP socket and compare the ports. If they differ, a direct connection is hard, so build the relay of step 7 earlier
+- [ ] (Recommended) Install Tailscale on the home server for emergencies
 
-비밀번호 로그인을 끌 때는 접속해 둔 창을 닫지 않는다. 잘못되면 그 창에서 되돌린다.
+Keep one connection open while turning off password login. If something goes wrong, undo it there.
 
 ```
 echo 'PasswordAuthentication no' | sudo tee /etc/ssh/sshd_config.d/10-key-only.conf
 sudo sshd -t && sudo systemctl reload ssh
 ```
 
-노트북 덮개 설정은 재부팅하면 적용된다.
+The lid setting takes effect after a reboot.
 
 ```
 sudo mkdir -p /etc/systemd/logind.conf.d
 printf '[Login]\nHandleLidSwitch=ignore\n' | sudo tee /etc/systemd/logind.conf.d/lid.conf
 ```
 
-## 1단계: 맥북 한 대에서 연결
+## Step 1: Both programs on one Mac
 
-두 프로그램을 모두 맥북에서 켠다. `home_agent`가 접속할 곳을 홈서버의 `192.168.0.10:22`로 설정하면, 홈서버에 아무것도 설치하지 않고 시험할 수 있다.
+Both programs run on the Mac. With `192.168.0.10:22` as the address that `home_agent` connects to, this can be tested without installing anything on the home server.
 
-- [x] 패킷 만들기와 읽기, 테스트
-- [x] HELLO, OPEN, DATA, FIN, RESET, NO_SESSION 처리
-- [x] 연결 여러 개를 동시에 처리
-- [x] `mac_proxy`는 `127.0.0.1`에서만 접속을 받음
-- [x] 맥북에서 홈서버까지 실제로 `ssh` 접속
+- [x] Make and read packets, with tests
+- [x] Handle HELLO, OPEN, DATA, FIN, RESET, NO_SESSION
+- [x] Handle several streams at the same time
+- [x] `mac_proxy` only accepts connections from `127.0.0.1`
+- [x] A real `ssh` from the Mac to the home server
 
-매번 긴 명령을 치지 않도록 맥북의 `~/.ssh/config`에 추가한다. 그다음부터는 `ssh home`으로 접속한다.
+Add this to `~/.ssh/config` on the Mac to avoid typing a long command every time. After that, `ssh home` connects.
 
 ```
 Host home
@@ -64,91 +64,94 @@ Host home
   HostKeyAlias homeserver
 ```
 
-배우는 것: TCP·UDP 소켓, Go의 동시 처리
+To learn: TCP and UDP sockets, doing several things at once in Go
 
-## 2단계: 번호, ACK, 재전송
+## Step 2: Numbers, ACKs, sending again
 
-- [ ] 일부러 패킷을 버리는 시험 옵션. 먼저 켜 보고 `ssh`가 깨지는 것을 확인
-- [x] 받은 조각 순서 맞추기
-- [x] ACK와 재전송
-- [x] 버리기, 순서 섞기, 두 번 보내기 자동 테스트
-- [ ] 맥북에서 `-drop 10`을 켜고 홈서버에 `ssh` 접속
+- [ ] An option that drops packets on purpose. First see how `ssh` breaks with it
+- [x] Put received pieces in order
+- [x] ACKs and sending again
+- [x] Automatic tests with lost, mixed up and doubled packets
+- [ ] Run with `-drop 10` on the Mac and `ssh` to the home server
 
-배우는 것: TCP가 데이터를 지키는 방법
+To learn: how TCP protects data
 
-## 3단계: 홈서버로 이동
+## Step 3: Move to the home server
+
+On the home server:
 
 ```
-GOOS=linux GOARCH=amd64 go build -o bin/home_agent ./cmd/home_agent
-scp bin/home_agent hyunseop@192.168.0.10:~/
+cd ~/developer/homeserver
+git pull
+go build -o bin/home_agent ./cmd/home_agent
 ```
 
-- [ ] PING과 PONG, 오래 조용한 세션 정리
-- [ ] `home_agent`를 root가 아닌 일반 계정으로 실행
-- [ ] `ssh`, `scp`, VS Code Remote-SSH 확인
+- [ ] PING and PONG, end sessions that were quiet for a long time
+- [ ] Run `home_agent` as a normal account, not as root
+- [ ] Check `ssh`, `scp` and VS Code Remote-SSH
 
-이때 속도가 느린 것은 정상이다. 한 조각씩 보내고 답을 기다리기 때문이다.
+It is normal that this is slow. It sends one piece and waits for the answer.
 
-배우는 것: 리눅스에서 프로그램 실행과 관리
+To learn: running and managing programs on Linux
 
-## 4단계: 속도
+## Step 4: Speed
 
-- [ ] 직접 `scp`로 1GB를 보내 기준 속도 재기
-- [ ] 여러 조각을 한꺼번에 보내기
-- [ ] 조각이 사라지면 속도 줄이기
-- [ ] 파일을 보내는 동안에도 `ssh` 입력이 답답하지 않은지 확인
-- [ ] 지연 30ms, 손실 1%를 흉내 낸 상태에서 다시 측정
+- [ ] Send 1GB with plain `scp` to have a speed to compare with
+- [ ] Send many pieces at a time
+- [ ] Slow down when pieces get lost
+- [ ] Check that typing in `ssh` stays quick while a file is being sent
+- [ ] Measure again with a simulated delay of 30ms and a loss of 1%
 
-직접 만들기 너무 어려우면 이 층만 KCP나 QUIC 라이브러리로 바꾼다.
+If this is too hard to build, replace only this layer with a KCP or QUIC library.
 
-배우는 것: 슬라이딩 윈도우, 혼잡 제어
+To learn: sliding window, congestion control
 
-## 5단계: 암호화
+## Step 5: Encryption
 
-시작 전에 보안 문서를 쓴다.
+Write the security document first.
 
-- [ ] 기기마다 키를 만들고 집 안에서 서로 등록
-- [ ] 접속할 때마다 새 키를 만드는 키 교환 (Noise IK 라이브러리 사용)
-- [ ] 다시 보내기 공격 막기
-- [ ] 등록하지 않은 키로 접속해 거절되는지 확인
+- [ ] Make a key on each device and register them with each other at home
+- [ ] Exchange a new key for every connection (with a Noise IK library)
+- [ ] Block replay attacks
+- [ ] Check that a key that is not registered is refused
 
-배우는 것: 키 교환, 인증된 암호화
+To learn: key exchange, authenticated encryption
 
-## 6단계: 홀펀칭과 Worker
+## Step 6: Hole punching and the Worker
 
-시작 전에 주소 교환 규칙 문서를 쓴다.
+Write the document about exchanging addresses first.
 
-- [ ] STUN으로 바깥 주소 알아내기
-- [ ] 바깥 주소를 직접 입력해서 홀펀칭 성공시키기
-- [ ] Worker로 주소 교환을 자동화
-- [ ] 같은 집 안이면 집 안 주소로 연결
-- [ ] 카페 와이파이와 휴대폰 핫스팟에서 시험
+- [ ] Find the outside address with STUN
+- [ ] Get hole punching to work with outside addresses typed in by hand
+- [ ] Exchange the addresses automatically through the Worker
+- [ ] Use the home address when both are at home
+- [ ] Test on the Wi-Fi of a cafe and on a phone hotspot
 
-배우는 것: NAT, STUN, 홀펀칭
+To learn: NAT, STUN, hole punching
 
-## 7단계: 중계와 자동 실행
+## Step 7: Relay and automatic start
 
-- [ ] 5초 안에 직통이 안 되면 Worker로 중계
-- [ ] 중계 중에도 30초마다 직통 재시도
-- [ ] 와이파이가 바뀌어도 연결 유지
-- [ ] systemd로 자동 실행, 멈추면 다시 켜기
-- [ ] `tmux` 안에서 Claude Code를 켜고, 맥북을 덮었다가 다시 확인
+- [ ] Relay through the Worker if there is no direct connection within 5 seconds
+- [ ] While relaying, try the direct way again every 30 seconds
+- [ ] Stay connected when the Wi-Fi changes
+- [ ] Start with systemd, and start again after a crash
+- [ ] Run Claude Code inside `tmux`, close the Mac and check on it later
 
-배우는 것: systemd, WebSocket
+To learn: systemd, WebSocket
 
-## 대시보드 (터널과 동시에 진행)
+## Dashboard (built at the same time as the tunnel)
 
-연결 프로그램과 따로 만드는 작은 프로그램이다. 지금 되는 SSH로도 볼 수 있어서 터널을 기다리지 않는다. 켜는 방법과 자세한 내용은 [대시보드](04-dashboard.md)에 있다.
+A small program apart from the tunnel. It also works over the SSH that is there today, so it does not wait for the tunnel. How to start it is in the [README](../README.md), the details are in [Dashboard](04-dashboard.md).
 
-지금은 보기만 한다. 버튼으로 서버를 조작하는 기능은 나중에 정한다.
+It only shows things for now. Buttons that control the server can be decided later.
 
-- [x] 서버 상태 코드: IP, SSH 접속, CPU, 메모리, 디스크, 온도, 배터리
-- [x] 작업 상태 코드: `tmux`, 프로세스
-- [x] 실제 홈서버에서 켜기 (첫 버전)
-- [ ] 온도, 배터리, 와이파이 세기가 맞는지 확인
-- [ ] 노트북을 켜면 화면에 바로 뜨는지 확인 (`systemd`)
-- [ ] 터널 상태: 직통인지 중계인지, 전송 속도 (7단계 이후)
+- [x] Server state: IP, SSH, CPU, memory, disk, temperature, battery
+- [x] Work state: `tmux`, processes
+- [x] Run it on the real home server
+- [ ] Check that temperature, battery and Wi-Fi strength are right
+- [x] Check that it appears on the screen when the laptop starts (`systemd`)
+- [ ] State of the tunnel: direct or relayed, speed (after step 7)
 
-완료 기준: 노트북을 켜면 화면에 바로 뜨고, 맥북 브라우저에서도 보이고, 같은 와이파이의 다른 기기에서는 열리지 않음
+Goal: it appears when the laptop starts, the browser of the Mac shows it too, and other devices on the same Wi-Fi cannot open it
 
-배우는 것: 리눅스 상태 정보(`/proc`, `/sys`), 웹 서버, systemd
+To learn: how Linux shows its state (`/proc`, `/sys`), web servers, systemd

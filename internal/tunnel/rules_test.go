@@ -10,7 +10,7 @@ import (
 	"homeserver/internal/packet"
 )
 
-// side는 가짜 네트워크 양쪽 중 한쪽이다. TCP 대신 toSend와 got을 쓴다.
+// side is one side of a fake network. It uses toSend and got instead of TCP.
 type side struct {
 	out    *sender
 	in     *receiver
@@ -19,13 +19,14 @@ type side struct {
 }
 
 type fakeNetwork struct {
-	loss   float64 // 버릴 확률
+	loss   float64 // chance to lose a packet
 	window int
 	slots  uint32
-	read   int // 받는 프로그램이 5ms마다 읽는 조각 수. 작을수록 느린 프로그램
+	read   int // pieces that the receiving program reads every 5ms. The smaller, the slower the program
 }
 
-// run은 가짜 시계로 양쪽이 통신을 마칠 때까지 돌린다. sender와 receiver의 규칙만 시험한다.
+// run lets both sides talk with a fake clock until they are done. It only tests the rules of
+// sender and receiver.
 func (n fakeNetwork) run(seed uint64) error {
 	rnd := rand.New(rand.NewPCG(seed, 1))
 	random := func(size int) []byte {
@@ -44,7 +45,7 @@ func (n fakeNetwork) run(seed uint64) error {
 	}
 	want := [2][]byte{sides[1].toSend, sides[0].toSend}
 
-	// 날아가는 패킷. 도착 시각이 제각각이라 순서가 섞인다.
+	// Packets on their way. They arrive at different times, so the order gets mixed up.
 	type flying struct {
 		at time.Time
 		to int
@@ -53,7 +54,7 @@ func (n fakeNetwork) run(seed uint64) error {
 	var air []flying
 	send := func(from int, p packet.Packet) {
 		times := 1
-		if rnd.Float64() < 0.05 { // 가끔 두 번 도착한다
+		if rnd.Float64() < 0.05 { // sometimes one arrives twice
 			times = 2
 		}
 		for range times {
@@ -121,28 +122,28 @@ func (n fakeNetwork) run(seed uint64) error {
 				}
 			}
 			if held := len(s.in.early) + len(s.in.queue); held > int(n.slots) {
-				return fmt.Errorf("보관함은 %d칸인데 %d개를 보관함", n.slots, held)
+				return fmt.Errorf("there are %d slots but it kept %d pieces", n.slots, held)
 			}
 			finished = finished && s.out.finished() && s.in.ended
 		}
 		if finished {
 			for i, s := range sides {
 				if !bytes.Equal(s.got, want[i]) {
-					return fmt.Errorf("%d번 쪽이 받은 내용이 다름 (%d바이트, 원래 %d바이트)", i, len(s.got), len(want[i]))
+					return fmt.Errorf("side %d received something different (%d bytes, want %d bytes)", i, len(s.got), len(want[i]))
 				}
 			}
 			return nil
 		}
 		now = now.Add(5 * time.Millisecond)
 	}
-	return fmt.Errorf("한 시간이 지나도 끝나지 않음")
+	return fmt.Errorf("not done after an hour")
 }
 
-// 패킷을 버리고, 순서를 섞고, 두 번 보내도 내용이 그대로 도착해야 한다.
+// Even if packets are lost, mixed up or sent twice, the same data must arrive.
 func TestRules(t *testing.T) {
 	for _, loss := range []float64{0, 0.1, 0.4} {
-		for _, window := range []int{1, 32, 200} { // 1보다 큰 값은 4단계에서 쓴다
-			for _, slots := range []uint32{8, 2048} { // 8이면 보관함이 자주 꽉 찬다
+		for _, window := range []int{1, 32, 200} { // step 4 will use values above 1
+			for _, slots := range []uint32{8, 2048} { // with 8, the slots are often full
 				for _, read := range []int{1, 50} {
 					n := fakeNetwork{loss, window, slots, read}
 					t.Run(fmt.Sprintf("%+v", n), func(t *testing.T) {
@@ -159,7 +160,7 @@ func TestRules(t *testing.T) {
 	}
 }
 
-// 답이 없으면 기다리는 시간이 2배씩 늘고, 3초를 넘지 않아야 한다.
+// Without an answer the waiting time must double each time, but not go over 3 seconds.
 func TestResendTimes(t *testing.T) {
 	start := time.Unix(0, 0)
 	s := newSender(1, slots, start)
@@ -175,6 +176,6 @@ func TestResendTimes(t *testing.T) {
 	}
 	want := []time.Duration{1 * time.Second, 3 * time.Second, 6 * time.Second, 9 * time.Second, 12 * time.Second}
 	if fmt.Sprint(times) != fmt.Sprint(want) {
-		t.Errorf("다시 보낸 때 %v, 기대한 때 %v", times, want)
+		t.Errorf("sent again at %v, want %v", times, want)
 	}
 }

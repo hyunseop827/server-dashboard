@@ -12,7 +12,7 @@ import (
 	"homeserver/internal/status"
 )
 
-// draw는 화면 전체를 그린다. 위에서부터 줄을 떼어 가며 하나씩 채운다.
+// draw draws the whole screen. It takes rows off the top and fills them one after another.
 func draw(s status.Status, now time.Time, width, height int, console bool) *canvas {
 	c := newCanvas(width, height, console)
 	part, rest := c.all().top(1)
@@ -26,7 +26,7 @@ func draw(s status.Status, now time.Time, width, height int, console bool) *canv
 	drawSystem(left, s)
 	drawNetwork(right, s.Network)
 
-	// 접속과 tmux는 필요한 만큼, 많아도 남은 줄의 절반까지만 쓴다.
+	// SSH and tmux get the rows they need, but at most half of what is left.
 	panes := 0
 	for _, session := range s.Tmux {
 		panes += len(session.Panes)
@@ -40,7 +40,7 @@ func draw(s status.Status, now time.Time, width, height int, console bool) *canv
 	return c
 }
 
-/* 맨 윗줄 */
+/* First row */
 
 func drawHeader(a area, s status.Status, now time.Time) {
 	up := time.Duration(s.Host.Uptime) * time.Second
@@ -56,23 +56,19 @@ func drawHeader(a area, s status.Status, now time.Time) {
 	case !connected(s.Network):
 		a.put(x, 0, red+filled, " OFFLINE ")
 	case len(s.Problems) > 0:
-		var reasons []string
-		for _, p := range s.Problems {
-			reasons = append(reasons, p.English)
-		}
 		x = a.put(x, 0, orange+filled, " ERROR ") + 1
-		a.put(x, 0, orange, strings.Join(reasons, ", "))
+		a.put(x, 0, orange, strings.Join(s.Problems, ", "))
 	default:
 		a.put(x, 0, green+filled, " ONLINE ")
 	}
 }
 
-// connected는 공유기에서 받은 IP가 있는지 알려 준다. 없으면 맥북에서 접속할 수 없다.
+// connected tells if the server has an IP from the router. Without one the Mac cannot connect.
 func connected(cards []status.Interface) bool {
 	return slices.ContainsFunc(cards, func(card status.Interface) bool { return len(card.IPs) > 0 })
 }
 
-/* CPU: 스레드마다 막대 하나 */
+/* CPU: one bar for each thread */
 
 const threadColumns = 2
 
@@ -86,7 +82,7 @@ func drawCPU(a area, s status.Status) {
 	note = append(note, fmt.Sprintf("load %.2f %.2f %.2f", s.CPU.Load[0], s.CPU.Load[1], s.CPU.Load[2]))
 	in := a.box(fmt.Sprintf("CPU %.0f%%", s.CPU.Usage), strings.Join(note, "  "))
 
-	// htop처럼 왼쪽 열을 다 채운 다음 오른쪽 열로 간다.
+	// Like htop, fill the left column first and then the right one.
 	const gap = 3
 	rows, width := threadRows(len(s.CPU.Threads)), (in.width-gap)/threadColumns
 	for i, usage := range s.CPU.Threads {
@@ -99,12 +95,12 @@ func drawCPU(a area, s status.Status) {
 
 var modelNoise = regexp.MustCompile(`\((R|TM)\)|Intel|Core|CPU|@.*$`)
 
-// modelName은 "Intel(R) Core(TM) i5-10210U CPU @ 1.60GHz"를 "i5-10210U"로 줄인다.
+// modelName shortens "Intel(R) Core(TM) i5-10210U CPU @ 1.60GHz" to "i5-10210U".
 func modelName(model string) string {
 	return strings.Join(strings.Fields(modelNoise.ReplaceAllString(model, "")), " ")
 }
 
-/* 메모리, 디스크, 배터리, 온도 */
+/* Memory, disks, battery, temperature */
 
 type meter struct {
 	name    string
@@ -162,21 +158,20 @@ func drawSystem(a area, s status.Status) {
 		y++
 	}
 
-	names := map[string]string{"와이파이": "Wi-Fi", "메인보드": "Board", "칩셋": "Chipset"}
 	in.put(0, y, soft, "Temp")
 	if len(s.Sensors) == 0 {
 		in.put(nameWidth, y, soft, "no sensors")
 	}
 	x := nameWidth
 	for _, sensor := range s.Sensors {
-		x = in.put(x, y, soft, cmp.Or(names[sensor.Name], sensor.Name)+" ")
+		x = in.put(x, y, soft, sensor.Name+" ")
 		x = in.put(x, y, white, fmt.Sprintf("%.0f°C", sensor.Temp)) + 2
 	}
 }
 
-/* 네트워크 */
+/* Network */
 
-// networkRows는 필요한 줄 수다. 연결된 카드는 둘째 줄에 속도를 쓴다.
+// networkRows is the number of rows needed. A connected card has a second row with its speed.
 func networkRows(cards []status.Interface) int {
 	rows := len(cards)
 	for _, card := range cards {
@@ -215,15 +210,15 @@ func drawNetwork(a area, cards []status.Interface) {
 	}
 }
 
-/* 표 */
+/* Tables */
 
 type column struct {
 	title string
-	width int  // 0이면 남는 자리를 모두 쓴다
-	right bool // 숫자는 오른쪽에 맞춘다
+	width int  // 0 takes all the space that is left
+	right bool // numbers are aligned to the right
 }
 
-// table은 표를 그린다. 자리가 모자라면 마지막 줄에 몇 개가 더 있는지 쓴다.
+// table draws a table. If there is not enough room, the last row says how many more there are.
 func (a area) table(columns []column, rows [][]string, empty string) {
 	const gap = 2
 	free := a.width - gap*(len(columns)-1)
@@ -293,7 +288,7 @@ func drawTmux(a area, sessions []status.TmuxSession, now time.Time) {
 				name = ""
 			}
 			running := pane.Command
-			// 제목에 콘솔이 보여 줄 수 없는 글자가 있으면 ?만 늘어서므로 뺀다.
+			// Leave out titles with letters that the console cannot show. They would only be a row of ?.
 			if pane.Title != "" && !(a.console && strings.ContainsFunc(pane.Title, func(r rune) bool { return !drawable(r) })) {
 				running += ": " + pane.Title
 			}
@@ -320,12 +315,12 @@ func drawProcesses(a area, processes status.Processes) {
 		{"TIME", 7, true}, {"COMMAND", 0, false}}, rows, "")
 }
 
-/* 글자를 짧게 줄이기 */
+/* Shorter text */
 
 var commandFolder = regexp.MustCompile(`^[^\s\[]*/(\S)`)
 
-// shortCommand는 "/usr/bin/vim notes.md"를 "vim notes.md"로 줄인다.
-// 커널 일꾼의 이름("[kworker/0:1]")은 그대로 둔다.
+// shortCommand shortens "/usr/bin/vim notes.md" to "vim notes.md".
+// Names of kernel workers ("[kworker/0:1]") stay as they are.
 func shortCommand(command string) string {
 	return commandFolder.ReplaceAllString(command, "$1")
 }

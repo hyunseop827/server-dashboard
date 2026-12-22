@@ -10,14 +10,14 @@ import (
 	"homeserver/internal/packet"
 )
 
-// lingerTime은 끝난 연결을 기억해 두는 시간이다.
+// lingerTime is how long a stream is remembered after it ended.
 var lingerTime = 30 * time.Second
 
-// stream은 TCP 연결 하나다. ssh 창 하나, scp 하나가 각각 stream 하나가 된다.
+// stream is one TCP connection. Every ssh window and every scp is one stream.
 type stream struct {
 	id   uint32
-	in   chan *packet.Packet // 상대가 보낸 패킷이 차례를 기다리는 곳
-	done chan struct{}       // 연결을 바로 끊어야 하면 닫힌다
+	in   chan *packet.Packet // packets from the other side wait here
+	done chan struct{}       // closed when the stream must end right away
 	once sync.Once
 }
 
@@ -32,12 +32,12 @@ func (st *stream) stopped() bool {
 	}
 }
 
-// run은 연결 하나를 시작부터 끝까지 맡는다. opener는 연결을 먼저 연 쪽(mac_proxy)이면 true다.
+// run handles one stream from start to end. opener is true on the side that opened it (mac_proxy).
 //
 //	TCP ─ readTCP ──▶ sender ───▶ UDP
 //	TCP ◀─ writeTCP ─ receiver ◀─ UDP
 //
-// sender와 receiver는 이 함수만 바꾸므로 여러 고루틴이 동시에 건드릴 걱정이 없다.
+// Only this function changes sender and receiver, so several goroutines cannot touch them at once.
 func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 	defer s.removeStream(st)
 	out, in := newSender(window, slots, time.Now()), newReceiver(slots)
@@ -57,9 +57,9 @@ func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 
 	timer := time.NewTimer(0)
 	for !st.stopped() && !(out.finished() && in.ended) {
-		// select는 준비된 일 하나를 골라서 한다. 채널이 nil이면 그 일은 고르지 않는다.
+		// select does one thing that is ready. If a channel is nil, it is never chosen.
 		var read chan []byte
-		if out.ready() { // 앞 조각의 ACK가 와야 다음 조각을 읽는다
+		if out.ready() { // the next piece is only read after the ACK for the one before
 			read = fromTCP
 		}
 		var write chan *packet.Packet
@@ -72,7 +72,7 @@ func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 		select {
 		case data, ok := <-read:
 			p := packet.Packet{Type: packet.Data, Data: data}
-			if !ok { // TCP 쪽에서 더 보낼 것이 없음
+			if !ok { // TCP has nothing more to send
 				p.Type = packet.Fin
 			}
 			send(out.add(p, time.Now()))
@@ -96,7 +96,7 @@ func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 		case <-timer.C:
 			for _, p := range out.due(time.Now()) {
 				if DropPercent > 0 && p.Type != packet.AckAsk {
-					log.Printf("연결 %d: seq %d의 ACK가 안 와서 다시 보냄", st.id, p.Seq)
+					log.Printf("stream %d: no ACK for seq %d, sending it again", st.id, p.Seq)
 				}
 				send(p)
 			}
@@ -106,9 +106,9 @@ func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 	}
 	close(toTCP)
 	tcp.Close()
-	log.Printf("연결 %d: 끝 (조각 %d개 보냄, 다시 보낸 횟수 %d)", st.id, out.next, out.resent)
+	log.Printf("stream %d: end (%d pieces sent, %d times sent again)", st.id, out.next, out.resent)
 
-	// 우리의 마지막 ACK가 사라졌으면 상대가 FIN을 다시 보낸다. 거기에 답하려고 잠시 기억한다.
+	// If our last ACK got lost, the other side sends FIN again. Remember the stream for a while to answer.
 	forget := time.After(lingerTime)
 	for !st.stopped() {
 		select {
@@ -123,10 +123,10 @@ func (s *Session) run(st *stream, tcp *net.TCPConn, opener bool) {
 	}
 }
 
-// readTCP는 TCP에서 읽은 내용을 조각으로 나눠 넘긴다. 다 읽으면 fromTCP를 닫는다.
+// readTCP reads from TCP and passes it on in pieces. It closes fromTCP at the end.
 func (s *Session) readTCP(st *stream, tcp *net.TCPConn, fromTCP chan<- []byte) {
 	for {
-		buf := make([]byte, packet.MaxData) // 다시 보낼 수도 있어서 조각마다 새로 만든다
+		buf := make([]byte, packet.MaxData) // a new one for each piece, because it may be sent again
 		n, err := tcp.Read(buf)
 		if n > 0 {
 			select {
@@ -146,7 +146,7 @@ func (s *Session) readTCP(st *stream, tcp *net.TCPConn, fromTCP chan<- []byte) {
 	}
 }
 
-// writeTCP는 순서가 맞춰진 조각을 TCP에 쓴다.
+// writeTCP writes the pieces to TCP. They are already in the right order.
 func (s *Session) writeTCP(st *stream, tcp *net.TCPConn, toTCP <-chan *packet.Packet) {
 	for p := range toTCP {
 		switch p.Type {
@@ -155,17 +155,17 @@ func (s *Session) writeTCP(st *stream, tcp *net.TCPConn, toTCP <-chan *packet.Pa
 				s.fail(st)
 				return
 			}
-		case packet.Fin: // 상대가 더 보낼 것이 없음
+		case packet.Fin: // the other side has nothing more to send
 			tcp.CloseWrite()
 			return
 		}
 	}
 }
 
-// fail은 TCP에 문제가 생겼을 때 상대에게 알리고 연결을 끊는다.
+// fail tells the other side about a problem with TCP and ends the stream.
 func (s *Session) fail(st *stream) {
 	if st.stopped() {
-		return // 이미 끊은 연결이라 알릴 필요가 없음
+		return // the stream has already ended, so there is nothing to tell
 	}
 	s.send(packet.Packet{Type: packet.Reset, Stream: st.id, Reason: packet.ReasonTCPError})
 	st.stop()

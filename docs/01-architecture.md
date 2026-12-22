@@ -1,98 +1,97 @@
-# 전체 구조
+# Architecture
 
-밖에 있는 맥북에서 집 홈서버로 SSH를 연결하는 프로그램이다. 연결되면 파일 전송, 원격 코딩, 에이전트 실행을 모두 그 위에서 한다.
+A program that connects the Mac to the home server with SSH from anywhere. File transfer, remote coding and running agents all happen on top of that connection.
 
-상태: 초안 (2026-12-22)
+Status: draft (2026-12-22)
 
-## 데이터 흐름
+## How data flows
 
 ```
 ssh ──TCP── mac_proxy ══UDP══ home_agent ──TCP── sshd
-   (맥북 안)            (인터넷)             (홈서버 안)
+   (on the Mac)         (internet)       (on the server)
 ```
 
-1. `ssh`가 맥북의 `127.0.0.1:2222`에 접속한다. 여기서 `mac_proxy`가 기다린다.
-2. `mac_proxy`는 받은 내용을 작은 조각으로 나누고, 번호를 붙이고, 암호화해서 UDP로 보낸다.
-3. `home_agent`는 암호를 풀고, 번호 순서대로 맞춘다. 빠진 조각은 `mac_proxy`가 다시 보낸다.
-4. `home_agent`는 홈서버의 `127.0.0.1:22`에 TCP로 접속해 `sshd`에 내용을 넘긴다.
-5. 결과는 같은 길을 반대로 돌아온다.
+1. `ssh` connects to `127.0.0.1:2222` on the Mac, where `mac_proxy` is waiting.
+2. `mac_proxy` cuts the data into small pieces, numbers them, encrypts them and sends them over UDP.
+3. `home_agent` decrypts the pieces and puts them in order. `mac_proxy` sends missing pieces again.
+4. `home_agent` connects to `127.0.0.1:22` on the server with TCP and passes the data to `sshd`.
+5. The answer takes the same way back.
 
-## 프로그램 3개
+## Three programs
 
-| 프로그램 | 실행 위치 | 하는 일 |
+| Program | Runs on | What it does |
 |---|---|---|
-| `mac_proxy` | 맥북 | 로컬 TCP를 받아 UDP로 보냄 |
-| `home_agent` | 홈서버 (항상 켜 둠) | UDP를 받아 `sshd`로 넘김 |
-| Worker | Cloudflare | 서로의 주소를 알려 줌. 직통이 안 되면 데이터를 중계함 |
+| `mac_proxy` | Mac | Takes local TCP and sends it over UDP |
+| `home_agent` | Home server (always on) | Takes UDP and passes it to `sshd` |
+| Worker | Cloudflare | Tells each side the address of the other. Relays the data if there is no direct way |
 
-## 프로그램 안의 층
+## Layers inside the programs
 
-두 프로그램은 같은 층으로 나눈다. 각 층은 바로 아래층만 안다.
+Both programs have the same layers. A layer only knows the one right below it.
 
-| 층 | 맡은 일 | 만드는 단계 |
+| Layer | Job | Built in step |
 |---|---|---|
-| 연결 | TCP 연결 하나마다 번호를 주고, 열고 닫기 | 1 |
-| 순서·재전송 | 번호, ACK, 다시 보내기, 속도 조절 | 2, 4 |
-| 암호화 | 상대 확인, 암호화 | 5 |
-| 경로 | UDP 직통 또는 Worker 중계 | 6, 7 |
+| Streams | Give each TCP connection a number, open it and close it | 1 |
+| Order and resending | Numbers, ACKs, sending again, speed | 2, 4 |
+| Encryption | Check who is on the other side, encrypt | 5 |
+| Path | Direct UDP, or a relay through the Worker | 6, 7 |
 
-순서·재전송이 경로보다 위에 있어서, 와이파이가 바뀌거나 직통에서 중계로 넘어가도 SSH 연결은 유지된다.
+Order and resending are above the path. So SSH stays connected when the Wi-Fi changes, or when a direct path turns into a relay.
 
-## 홈서버 사양 (2026-12-22 확인)
+## The home server (checked on 2026-12-22)
 
-| 항목 | 내용 |
+| Item | Value |
 |---|---|
-| 기종, OS | TFX245S 노트북, Debian 13 (화면 없음) |
-| CPU | Intel i5-10210U, x86_64, AES 지원 |
-| 메모리 | 16GB |
-| 저장 공간 | SSD 477GB (남은 공간 427GB) |
-| 네트워크 | 지금은 와이파이(`wlo1`). 랜 포트(`enp3s0`)도 있음 |
+| Model, OS | TFX245S laptop, Debian 13 (no desktop) |
+| CPU | Intel i5-10210U, x86_64, has AES |
+| Memory | 16GB |
+| Storage | 477GB SSD (427GB free) |
+| Network | Wi-Fi for now (`wlo1`). There is also a LAN port (`enp3s0`) |
 
-랜선으로 바꾸면 IP가 달라질 수 있으므로, 공유기에서 `192.168.0.10`을 랜 포트에 다시 고정한다.
+With a cable the IP may change. Then set `192.168.0.10` for the LAN port in the router.
 
-## 코드 폴더
+## Folders
 
 ```
-homeserver/
-  cmd/mac_proxy/      맥북 프로그램
-  cmd/home_agent/     홈서버 프로그램
-  internal/packet/    패킷 만들기와 읽기 (두 프로그램이 같이 씀)
-  internal/tunnel/    연결, 순서, 재전송 (두 프로그램이 같이 씀)
-  worker/             Cloudflare Worker (6단계부터)
-  cmd/dashboard/      홈서버 대시보드
-  internal/status/    홈서버 상태 읽기 (대시보드가 씀)
-  internal/screen/    노트북 화면에 그리기 (대시보드가 씀)
-  systemd/            홈서버에서 부팅할 때 켜는 설정
-  docs/               설계 문서
+cmd/mac_proxy/      program for the Mac
+cmd/home_agent/     program for the home server
+internal/packet/    makes and reads packets (used by both programs)
+internal/tunnel/    streams, order, resending (used by both programs)
+worker/             Cloudflare Worker (from step 6)
+cmd/dashboard/      home server dashboard
+internal/status/    reads the state of the server (used by the dashboard)
+internal/screen/    draws on the laptop screen (used by the dashboard)
+systemd/            settings that start programs at boot
+docs/               design documents
 ```
 
-코드는 맥북에서 짠다. 홈서버에서 돌 프로그램은 코드 폴더를 `~/developer/homeserver`로 옮겨 홈서버에서 빌드한다.
+The code is written on the Mac and pushed to GitHub. Programs for the home server are built there, in `~/developer/homeserver`.
 
-## 정한 것
+## Decisions
 
-| 결정 | 이유 |
+| Decision | Reason |
 |---|---|
-| TUN이 아니라 로컬 프록시 | 가상 네트워크 카드와 root 권한이 필요 없고, 재전송을 직접 배울 수 있음 |
-| 언어는 Go | 실행 파일 하나로 끝나고, 맥북에서 리눅스용을 바로 만들 수 있음 |
-| 직통이 기본, 중계는 예비 | 중계를 최대한 쓰지 않는 것이 목표 |
-| 접속할 곳은 `home_agent` 설정에만 적음 | 패킷으로 목적지를 받으면 집 네트워크 전체가 열림 |
-| 암호화를 넣기 전에는 집 안에서만 사용 | 그 전에는 누가 보낸 패킷인지 확인할 수 없음 |
+| A local proxy, not TUN | It needs no virtual network card and no root, and it is a way to learn about resending |
+| Go | One file to run, and the Mac can build programs for Linux |
+| Direct by default, relay as a backup | The goal is to use the relay as little as possible |
+| Where to connect is only set in `home_agent` | If a packet could choose the address, the whole home network would be open |
+| Home network only until there is encryption | Before that, nobody can tell who sent a packet |
 
-## 대시보드
+## Dashboard
 
-홈서버 상태를 노트북 화면과 맥북 브라우저에 보여 준다. 웹 페이지는 홈서버의 `127.0.0.1`에서만 열고, 맥북에서는 SSH를 통해 본다. 그래서 인터넷에 공개되지 않고, 연결 프로그램을 고칠 필요도 없다. 자세한 내용은 [대시보드](04-dashboard.md)에 있다.
+It shows the state of the home server on the laptop screen and in the browser of the Mac. The web page is only open on `127.0.0.1` of the server, and the Mac reaches it over SSH. So it is not on the internet, and the tunnel does not have to know about it. See [Dashboard](04-dashboard.md).
 
-## 안 만드는 것
+## Not planned
 
-- 파일 전송 기능: `scp`, `rsync`, SFTP 앱을 쓴다.
-- 에이전트 관리 기능: `tmux`를 쓴다.
-- 아이폰 앱, 전용 브라우저
-- 여러 사람이 같이 쓰는 기능
+- File transfer: use `scp`, `rsync` or an SFTP app.
+- Managing agents: use `tmux`.
+- An iPhone app or a special browser
+- Sharing with other people
 
-## 관련 문서
+## Documents
 
-- [패킷 규칙](02-protocol.md)
-- [단계별 계획](03-plan.md)
-- [대시보드](04-dashboard.md)
-- 주소 교환 규칙: 6단계 전에 작성
-- 보안: 5단계 전에 작성
+- [Packet rules](02-protocol.md)
+- [Plan](03-plan.md)
+- [Dashboard](04-dashboard.md)
+- Exchanging addresses: to be written before step 6
+- Security: to be written before step 5

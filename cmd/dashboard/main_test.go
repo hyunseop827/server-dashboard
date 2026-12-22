@@ -20,27 +20,27 @@ func get(host, path string) *httptest.ResponseRecorder {
 
 func TestPages(t *testing.T) {
 	for path, want := range map[string]string{
-		"/":          "<title>홈서버</title>",
+		"/":          "<title>Home server</title>",
 		"/app.js":    "refresh",
 		"/style.css": ":root",
 		"/icon.svg":  "<svg",
 	} {
 		if w := get("localhost:8080", path); w.Code != 200 || !strings.Contains(w.Body.String(), want) {
-			t.Errorf("%s: %d, %q가 있어야 함", path, w.Code, want)
+			t.Errorf("%s: %d, want %q in it", path, w.Code, want)
 		}
 	}
 
 	var s status.Status
 	if err := json.Unmarshal(get("127.0.0.1:8080", "/api/status").Body.Bytes(), &s); err != nil || s.Host.Name != "debianserver" {
-		t.Errorf("상태를 읽을 수 없음: %v, %+v", err, s.Host)
+		t.Errorf("cannot read the state: %v, %+v", err, s.Host)
 	}
 }
 
-// 이름이 다르면 거절해야 한다. 다른 웹사이트가 몰래 읽는 것을 막기 위해서다.
+// Other names must be refused, so that other websites cannot read the page in secret.
 func TestHost(t *testing.T) {
 	for host, want := range map[string]int{
 		"localhost:8080":      200,
-		"localhost:9999":      200, // ssh -L에서 다른 포트를 골라도 된다
+		"localhost:9999":      200, // another port can be chosen for ssh -L
 		"127.0.0.1:8080":      200,
 		"localhost":           200,
 		"evil.example:8080":   403,
@@ -51,7 +51,7 @@ func TestHost(t *testing.T) {
 		"127.0.0.1.nip.io:80": 403,
 	} {
 		if w := get(host, "/api/status"); w.Code != want {
-			t.Errorf("Host %q: %d, 기대한 것 %d", host, w.Code, want)
+			t.Errorf("Host %q: %d, want %d", host, w.Code, want)
 		}
 	}
 }

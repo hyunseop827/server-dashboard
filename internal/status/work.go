@@ -16,35 +16,35 @@ import (
 )
 
 const (
-	hertz     = 100 // 리눅스는 CPU 시간을 1/100초 단위로 센다
-	topCount  = 15  // CPU를 많이 쓰는 순서와 메모리를 많이 쓰는 순서로 각각 몇 개를 보낼지
-	maxLength = 300 // 명령이 아주 길면 자른다
+	hertz     = 100 // Linux counts CPU time in 1/100 seconds
+	topCount  = 15  // how many to send, both for the most CPU and for the most memory
+	maxLength = 300 // very long commands are cut
 )
 
-// process는 /proc에서 읽은 프로세스 하나다.
+// process is one process, read from /proc.
 type process struct {
 	pid        int
-	parent     int    // 나를 켠 프로세스
-	group      int    // "cat 파일 | less"처럼 함께 켠 프로세스의 묶음
-	foreground int    // 내 터미널의 맨 앞에서 돌고 있는 묶음. 터미널이 없으면 -1
-	name       string // 프로그램 이름 (최대 15자)
-	ticks      uint64 // 지금까지 쓴 CPU 시간
-	started    uint64 // 컴퓨터가 켜지고 얼마 뒤에 시작했는지
-	memory     uint64 // 바이트
+	parent     int    // the process that started it
+	group      int    // processes started together, like "cat file | less"
+	foreground int    // the group in the foreground of its terminal, -1 without a terminal
+	name       string // name of the program (up to 15 letters)
+	ticks      uint64 // CPU time used so far
+	started    uint64 // when it started, counted from boot
+	memory     uint64 // bytes
 }
 
 func (p process) age(uptime float64) float64 {
 	return max(0, uptime-float64(p.started)/hertz)
 }
 
-// 커널이 직접 돌리는 일꾼들이다. 2번 프로세스(kthreadd)가 모두 켠다.
+// Workers that the kernel runs itself. Process 2 (kthreadd) starts them all.
 func (p process) isKernel() bool { return p.pid == 2 || p.parent == 2 }
 
 func readProcesses(proc string) map[int]process {
 	list := make(map[int]process)
 	entries, _ := os.ReadDir(proc)
 	for _, entry := range entries {
-		pid, err := strconv.Atoi(entry.Name()) // 이름이 숫자인 폴더가 프로세스다
+		pid, err := strconv.Atoi(entry.Name()) // a folder named with a number is a process
 		if err != nil {
 			continue
 		}
@@ -56,16 +56,16 @@ func readProcesses(proc string) map[int]process {
 	return list
 }
 
-// parseProcess는 /proc/PID/stat 한 줄을 읽는다. 값이 50개쯤 있고 순서는 man proc_pid_stat에 있다.
+// parseProcess reads one line of /proc/PID/stat. It has about 50 values, see man proc_pid_stat.
 //
 //	1234 (bash) S 1200 1234 1234 34816 1300 ...
 func parseProcess(stat string) (process, bool) {
-	// 이름에 공백이나 괄호가 들어갈 수 있어서, 마지막 괄호 뒤부터 나눈다.
+	// The name can have spaces and brackets in it, so split after the last bracket.
 	begin, end := strings.IndexByte(stat, '('), strings.LastIndexByte(stat, ')')
 	if begin < 0 || end < begin {
 		return process{}, false
 	}
-	f := strings.Fields(stat[end+1:]) // f[0]이 3번째 값이다
+	f := strings.Fields(stat[end+1:]) // f[0] is the 3rd value
 	if len(f) < 22 {
 		return process{}, false
 	}
@@ -77,7 +77,7 @@ func parseProcess(stat string) (process, bool) {
 		group:      group,
 		foreground: foreground,
 		name:       stat[begin+1 : end],
-		ticks:      toUint(f[11]) + toUint(f[12]), // 프로그램이 쓴 시간 + 커널이 대신 쓴 시간
+		ticks:      toUint(f[11]) + toUint(f[12]), // time spent by the program + by the kernel for it
 		started:    toUint(f[19]),
 		memory:     toUint(f[21]) * uint64(os.Getpagesize()),
 	}, true
@@ -91,11 +91,11 @@ func cpuTicks(processes map[int]process) map[int]uint64 {
 	return ticks
 }
 
-// commandLine은 "vim notes.md"처럼 처음에 친 명령을 준다.
+// commandLine returns the command that was typed, like "vim notes.md".
 func commandLine(proc string, p process) string {
 	command := strings.ReplaceAll(readText(proc, strconv.Itoa(p.pid), "cmdline"), "\x00", " ")
 	command = strings.TrimSpace(command)
-	if command == "" { // 커널 일꾼은 명령이 없다
+	if command == "" { // kernel workers have no command
 		return "[" + p.name + "]"
 	}
 	if len(command) > maxLength {
@@ -104,28 +104,28 @@ func commandLine(proc string, p process) string {
 	return command
 }
 
-// Processes는 실행 중인 프로세스다.
+// Processes are the processes that are running.
 type Processes struct {
-	Total int       `json:"total"` // 커널 일꾼을 뺀 개수
+	Total int       `json:"total"` // without kernel workers
 	List  []Process `json:"list"`
 }
 
 type Process struct {
 	PID     int     `json:"pid"`
 	User    string  `json:"user"`
-	CPU     float64 `json:"cpu"` // 스레드 하나를 다 쓰면 100. 여러 개를 쓰면 100을 넘는다
+	CPU     float64 `json:"cpu"` // 100 is one full thread. It can go over 100 with several
 	Memory  uint64  `json:"memory"`
-	Seconds float64 `json:"seconds"` // 켜진 지 몇 초
+	Seconds float64 `json:"seconds"` // seconds since it started
 	Command string  `json:"command"`
 }
 
-// topProcesses는 CPU를 많이 쓰는 것과 메모리를 많이 쓰는 것을 고른다.
+// topProcesses picks the ones with the most CPU and the ones with the most memory.
 func topProcesses(proc string, before, now counters, processes map[int]process, uptime float64) Processes {
 	elapsed := now.time.Sub(before.time)
 	usage := make(map[int]float64)
 	result := Processes{List: []Process{}}
 	for pid, p := range processes {
-		// 지난번에 없던 프로세스는 그 뒤에 켜진 것이므로 0부터 계산하면 맞다.
+		// A process that was not there last time started after that, so counting from 0 is right.
 		usage[pid] = rate(before.process[pid], p.ticks, elapsed) / hertz * 100
 		if !p.isKernel() {
 			result.Total++
@@ -154,7 +154,7 @@ func topProcesses(proc string, before, now counters, processes map[int]process, 
 	return result
 }
 
-// owner는 프로세스를 켠 계정의 이름을 준다.
+// owner returns the name of the account that runs the process.
 func owner(proc string, pid int) string {
 	info, err := os.Stat(filepath.Join(proc, strconv.Itoa(pid)))
 	if err != nil {
@@ -171,21 +171,21 @@ func owner(proc string, pid int) string {
 	return uid
 }
 
-// TmuxSession은 tmux 세션 하나다. SSH가 끊겨도 계속 돌아간다.
+// TmuxSession is one tmux session. It keeps running when SSH disconnects.
 type TmuxSession struct {
 	Name     string     `json:"name"`
-	Attached bool       `json:"attached"` // 지금 누가 화면을 보고 있는지
-	Created  int64      `json:"created"`  // 유닉스 시각 (초)
+	Attached bool       `json:"attached"` // someone is looking at it now
+	Created  int64      `json:"created"`  // Unix time (seconds)
 	Panes    []TmuxPane `json:"panes"`
 }
 
-// TmuxPane은 세션 안의 화면 한 칸이다.
+// TmuxPane is one part of the screen inside a session.
 type TmuxPane struct {
 	Window  string `json:"window"`  // "0:bash"
-	Command string `json:"command"` // 지금 돌고 있는 프로그램
-	Title   string `json:"title"`   // 프로그램이 정한 제목. Claude Code는 하는 일을 여기에 적는다
+	Command string `json:"command"` // program running now
+	Title   string `json:"title"`   // title set by the program. Claude Code writes what it is doing here
 	Path    string `json:"path"`
-	Active  int64  `json:"active"` // 화면이 마지막으로 바뀐 시각 (유닉스, 초)
+	Active  int64  `json:"active"` // when the screen last changed (Unix time, seconds)
 }
 
 var tmuxFormat = strings.Join([]string{
@@ -194,11 +194,11 @@ var tmuxFormat = strings.Join([]string{
 	"#{pane_current_path}", "#{window_activity}",
 }, "\t")
 
-// readTmux는 tmux에게 켜져 있는 화면을 물어본다. tmux가 없거나 켜진 세션이 없으면 비어 있다.
+// readTmux asks tmux which screens are open. It is empty without tmux or without a session.
 func readTmux() []TmuxSession {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	// -u가 없으면 한글과 탭이 _로 바뀔 수 있다.
+	// Without -u, tabs and letters other than English can turn into _.
 	out, err := exec.CommandContext(ctx, "tmux", "-u", "list-panes", "-a", "-F", tmuxFormat).Output()
 	if err != nil {
 		return []TmuxSession{}
@@ -219,7 +219,7 @@ func parseTmux(out, host string) []TmuxSession {
 			sessions = append(sessions, TmuxSession{Name: f[0], Attached: f[1] != "0", Created: created})
 		}
 		title := f[5]
-		if title == host { // 아무도 정하지 않았을 때의 기본값
+		if title == host { // the default when nobody set one
 			title = ""
 		}
 		active, _ := strconv.ParseInt(f[7], 10, 64)

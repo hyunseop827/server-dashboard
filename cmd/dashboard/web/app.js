@@ -1,9 +1,9 @@
-// 2초마다 홈서버에 상태를 물어보고 화면의 빈칸을 채운다.
+// Asks the home server for its state every 2 seconds and fills in the blanks on the page.
 
 const $ = (id) => document.getElementById(id);
 
-// el("td", "mono", "vim") 은 <td class="mono">vim</td> 을 만든다.
-// append에 넣은 글자는 항상 글자로만 보인다. 명령이나 tmux 제목에 HTML이 섞여 있어도 실행되지 않는다.
+// el("td", "mono", "vim") makes <td class="mono">vim</td>.
+// Text given to append always stays text. HTML hidden in a command or a tmux title does not run.
 function el(tag, className, ...children) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -11,7 +11,7 @@ function el(tag, className, ...children) {
   return node;
 }
 
-/* 숫자를 읽기 좋게 바꾸기 */
+/* Numbers that are easy to read */
 
 function bytes(n) {
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -27,19 +27,19 @@ function duration(seconds) {
   const minutes = Math.floor(seconds / 60);
   const hours = Math.floor(minutes / 60);
   const days = Math.floor(hours / 24);
-  if (days) return `${days}일 ${hours % 24}시간`;
-  if (hours) return `${hours}시간 ${minutes % 60}분`;
-  if (minutes) return `${minutes}분`;
-  return `${Math.floor(seconds)}초`;
+  if (days) return `${days}d ${hours % 24}h`;
+  if (hours) return `${hours}h ${minutes % 60}m`;
+  if (minutes) return `${minutes}m`;
+  return `${Math.floor(seconds)}s`;
 }
 
 const percent = (n) => `${Math.round(n)}%`;
 const degrees = (n) => `${Math.round(n)}°C`;
 
-/* 최근 10분 그래프. 가장 최근 값이 오른쪽 끝이다. */
+/* Graphs of the last 10 minutes. The newest value is on the right. */
 
-const SLOTS = 300; // 서버가 보관하는 개수 (status.go의 historySize)
-const GAP = 2; // 점 사이의 간격 (초)
+const SLOTS = 300; // how many the server keeps (historySize in status.go)
+const GAP = 2; // seconds between two points
 
 function makeTrend(name, key, min, max, format) {
   const svg = $(`${name}-trend`);
@@ -60,9 +60,9 @@ function makeTrend(name, key, min, max, format) {
 
   let points = [];
   let caption = "";
-  let pointer = null; // 마우스가 있는 곳. 왼쪽 끝이 0, 오른쪽 끝이 1
+  let pointer = null; // where the mouse is. 0 is the left edge, 1 is the right edge
 
-  // 마우스를 올리면 설명 대신 그 시각의 값을 보여 준다.
+  // When the mouse is on the graph, show the value at that time instead of the caption.
   function describe() {
     const first = SLOTS - points.length;
     const slot = pointer === null ? -1 : Math.round(pointer * (SLOTS - 1));
@@ -70,7 +70,7 @@ function makeTrend(name, key, min, max, format) {
     cursor.setAttribute("d", point ? `M${slot} 0V100` : "");
     if (point) {
       const ago = (SLOTS - 1 - slot) * GAP;
-      note.textContent = `${ago ? `${Math.floor(ago / 60)}분 ${ago % 60}초 전` : "지금"} ${format(point[key])}`;
+      note.textContent = `${format(point[key])} · ${ago ? `${Math.floor(ago / 60)}m ${ago % 60}s ago` : "now"}`;
     } else {
       note.textContent = caption;
     }
@@ -94,7 +94,7 @@ function makeTrend(name, key, min, max, format) {
     line.setAttribute("d", path && `M${path}`);
     area.setAttribute("d", path && `M${first} 100L${path}V100Z`);
     const highest = Math.max(...points.map((p) => p[key]));
-    svg.setAttribute("aria-label", points.length ? `최근 10분 최고 ${format(highest)}` : "아직 기록이 없음");
+    svg.setAttribute("aria-label", points.length ? `Highest in the last 10 minutes: ${format(highest)}` : "No data yet");
     describe();
   };
 }
@@ -105,7 +105,7 @@ const trends = {
   temp: makeTrend("temp", "temp", 20, 100, degrees),
 };
 
-/* 화면 채우기 */
+/* Fill in the page */
 
 function value(number, unit) {
   return unit ? [number, " ", el("small", "", unit)] : [number];
@@ -116,10 +116,10 @@ function setMeter(meter, amount, isError) {
   meter.firstElementChild.style.width = `${Math.min(100, amount)}%`;
 }
 
-// /usr/bin/vim notes.md → vim notes.md. 커널 일꾼의 이름([kworker/0:1])은 그대로 둔다.
+// /usr/bin/vim notes.md → vim notes.md. Names of kernel workers ([kworker/0:1]) stay as they are.
 const shortCommand = (command) => command.replace(/^[^\s[]*\/(?=\S)/, "");
 
-// 표를 채운다. 줄이 없으면 empty를 보여 준다.
+// Fills a table. Without rows it shows the text in empty.
 function fillTable(id, rows, empty) {
   if (rows.length === 0) {
     const cell = el("td", "empty", empty);
@@ -129,7 +129,7 @@ function fillTable(id, rows, empty) {
   $(id).tBodies[0].replaceChildren(...rows);
 }
 
-// 길어서 잘릴 수 있는 칸. 마우스를 올리면 전체가 보인다.
+// A cell that may be cut off. With the mouse on it, all of it is shown.
 function longCell(className, text, full = text) {
   const cell = el("td", className, text);
   cell.title = full;
@@ -139,76 +139,76 @@ function longCell(className, text, full = text) {
 function showServer(s) {
   document.title = s.host.name;
   $("host").textContent = s.host.name;
-  $("about").textContent = `${s.host.os} · 커널 ${s.host.kernel} · 켜진 지 ${duration(s.host.uptime)}`;
+  $("about").textContent = `${s.host.os} · kernel ${s.host.kernel} · up ${duration(s.host.uptime)}`;
 
   const { cpu, memory, battery } = s;
   $("cpu").replaceChildren(...value(percent(cpu.usage)));
-  trends.cpu(s.history, `부하 ${cpu.load.map((n) => n.toFixed(2)).join(" / ")}`);
-  $("cpu-note").title = "1분, 5분, 15분 동안 CPU를 쓰거나 기다린 프로그램의 평균 개수";
+  trends.cpu(s.history, `Load ${cpu.load.map((n) => n.toFixed(2)).join(" / ")}`);
+  $("cpu-note").title = "Average number of programs using or waiting for the CPU in 1, 5 and 15 minutes";
   const model = cpu.model.replace(/\((R|TM)\)|Intel|Core|CPU|@.*$/g, "").trim(); // i5-10210U
-  $("threads-title").textContent = [`스레드 ${cpu.threads.length}개`, model, cpu.ghz && `${cpu.ghz.toFixed(1)}GHz`].filter(Boolean).join(" · ");
+  $("threads-title").textContent = [`${cpu.threads.length} threads`, model, cpu.ghz && `${cpu.ghz.toFixed(1)}GHz`].filter(Boolean).join(" · ");
   $("threads").style.setProperty("--rows", Math.ceil(cpu.threads.length / 2));
   $("threads").replaceChildren(...cpu.threads.map((usage, i) => {
-    // 네모는 8px마다 하나씩이다. 조금이라도 일하면 하나는 칠한다.
+    // There is a block every 8px. Color at least one if the thread does anything at all.
     const bar = el("i");
     bar.style.width = usage < 1 ? 0 : `max(7px, round(${usage}%, 8px) - 1px)`;
     return el("div", "thread", el("span", "", i), el("div", "", bar), el("b", "", percent(usage)));
   }));
 
-  $("memory").replaceChildren(...value(bytes(memory.used), "사용"));
+  $("memory").replaceChildren(...value(bytes(memory.used), "used"));
   trends.memory(s.history, [
-    `${bytes(memory.total)} 중 ${percent(memory.used / memory.total * 100)}`,
-    memory.swapUsed && `스왑 ${bytes(memory.swapUsed)}`,
+    `${percent(memory.used / memory.total * 100)} of ${bytes(memory.total)}`,
+    memory.swapUsed && `swap ${bytes(memory.swapUsed)}`,
   ].filter(Boolean).join(" · "));
 
   const cpuTemp = s.sensors.find((sensor) => sensor.name === "CPU");
   const others = s.sensors.filter((sensor) => sensor !== cpuTemp);
-  $("temp").replaceChildren(...value(cpuTemp ? degrees(cpuTemp.temp) : "모름"));
+  $("temp").replaceChildren(...value(cpuTemp ? degrees(cpuTemp.temp) : "Unknown"));
   trends.temp(cpuTemp ? s.history : [], others.map((o) => `${o.name} ${degrees(o.temp)}`).join(" · "));
 
-  // 첫 번째가 기본 디스크다. 더 연결한 디스크는 그 아래에 작게 보여 준다.
+  // The first one is the main disk. Disks that were added later are shown smaller below it.
   $("disks").replaceChildren(...s.disks.flatMap((disk, i) => {
     const total = disk.used + disk.free;
     const meter = el("div", "", el("i"));
     setMeter(meter, disk.used / total * 100, disk.used / total > 0.9);
     return i === 0
-      ? [el("p", "value", ...value(bytes(disk.free), "남음")), meter, el("p", "note", `${bytes(total)} 중 ${bytes(disk.used)} 사용`)]
-      : [el("p", "note extra", `${disk.path} · ${bytes(disk.free)} 남음`), meter];
+      ? [el("p", "value", ...value(bytes(disk.free), "free")), meter, el("p", "note", `${bytes(disk.used)} of ${bytes(total)} used`)]
+      : [el("p", "note extra", `${disk.path} · ${bytes(disk.free)} free`), meter];
   }));
 
   if (battery) {
     $("battery").replaceChildren(...value(percent(battery.percent)));
     setMeter($("battery-meter"), battery.percent, !battery.pluggedIn);
     $("battery-note").textContent = [
-      battery.pluggedIn ? (battery.status === "Charging" ? "충전 중" : "전원 연결됨") : "전원 빠짐",
-      battery.hours && `${duration(battery.hours * 3600)} 남음`,
-      battery.health && `수명 ${percent(battery.health)}`,
+      battery.pluggedIn ? (battery.status === "Charging" ? "Charging" : "Plugged in") : "Unplugged",
+      battery.hours && `${duration(battery.hours * 3600)} left`,
+      battery.health && `health ${percent(battery.health)}`,
     ].filter(Boolean).join(" · ");
   } else {
-    $("battery").replaceChildren(...value("없음"));
+    $("battery").replaceChildren(...value("None"));
     $("battery-meter").hidden = true;
   }
 }
 
 function showNetwork(interfaces) {
-  const kinds = { wifi: "와이파이", lan: "랜", virtual: "가상" };
+  const kinds = { wifi: "Wi-Fi", lan: "LAN", virtual: "Virtual" };
   $("network").replaceChildren(...interfaces.map((i) => {
     const [address, ...rest] = i.ips;
     const box = el("div", "interface", el("h3", "", `${kinds[i.kind]} ${i.name}`));
     if (!address) {
-      box.append(el("p", "address off", i.kind === "lan" && !i.up ? "선이 꽂혀 있지 않음" : "연결 안 됨"));
+      box.append(el("p", "address off", i.kind === "lan" && !i.up ? "No cable" : "Not connected"));
     } else {
       box.append(
         el("p", "address", address),
         el("p", "note", [
-          `받기 ${bytes(i.receive)}/s`,
-          `보내기 ${bytes(i.send)}/s`,
-          i.signal && `신호 ${i.signal}dBm (${i.signal >= -60 ? "좋음" : i.signal >= -70 ? "보통" : "약함"})`,
+          `Down ${bytes(i.receive)}/s`,
+          `up ${bytes(i.send)}/s`,
+          i.signal && `signal ${i.signal}dBm (${i.signal >= -60 ? "good" : i.signal >= -70 ? "fair" : "weak"})`,
         ].filter(Boolean).join(" · ")),
         ...rest.map((ip) => el("p", "note", ip)),
       );
     }
-    box.append(el("p", "note", [i.gateway && `공유기 ${i.gateway}`, i.mac && `MAC ${i.mac}`].filter(Boolean).join(" · ")));
+    box.append(el("p", "note", [i.gateway && `Router ${i.gateway}`, i.mac && `MAC ${i.mac}`].filter(Boolean).join(" · ")));
     return box;
   }));
 }
@@ -218,30 +218,30 @@ function showSSH(list) {
   fillTable("ssh", list.map((c) => {
     const local = c.from === "127.0.0.1" || c.from === "::1";
     const running = c.command && !c.waiting;
-    const idle = c.waiting ? "명령 기다리는 중" : "화면 없는 연결 (포트 연결 등)";
+    const idle = c.waiting ? "Waiting for a command" : "No screen (port forwarding)";
     return el("tr", "",
-      longCell("mono", local ? `${c.from} (터널)` : c.from),
+      longCell("mono", local ? `${c.from} (tunnel)` : c.from),
       running ? longCell("mono", shortCommand(c.command), c.command) : longCell("", idle),
       longCell("wide", [c.user, c.tty].filter(Boolean).join(" · ")),
       el("td", "number", c.seconds ? duration(c.seconds) : ""),
     );
-  }), "지금 접속한 기기가 없어요.");
+  }), "Nobody is connected.");
 }
 
 function showTmux(sessions, now) {
   $("tmux-count").textContent = sessions.length || "";
   const home = (path) => path.replace(/^\/home\/[^/]+/, "~");
   fillTable("tmux", sessions.flatMap((session) => session.panes.map((pane, i) => {
-    const quiet = now - pane.active; // tmux는 창마다 하나씩만 알려 준다. 같은 창의 둘째 칸부터는 비운다
+    const quiet = now - pane.active; // tmux only tells this for a whole window, so leave it out for its other parts
     const sameWindow = i > 0 && session.panes[i - 1].window === pane.window;
     return el("tr", "",
-      i ? el("td") : longCell("", session.attached ? `${session.name} (보는 중)` : session.name, session.name),
+      i ? el("td") : longCell("", session.attached ? `${session.name} (attached)` : session.name, session.name),
       sameWindow ? el("td", "wide") : longCell("wide", pane.window.replace(":", " ")),
       longCell("", pane.title ? `${pane.command} · ${pane.title}` : pane.command),
       longCell("wide mono", home(pane.path), pane.path),
-      el("td", "number", sameWindow ? "" : quiet < 10 ? "방금" : `${duration(quiet)} 전`),
+      el("td", "number", sameWindow ? "" : quiet < 10 ? "just now" : `${duration(quiet)} ago`),
     );
-  })), "켜져 있는 tmux가 없어요.");
+  })), "No tmux session is open.");
 }
 
 let sortBy = "cpu";
@@ -268,15 +268,15 @@ for (const button of document.querySelectorAll("[data-sort]")) {
   });
 }
 
-/* 맨 위의 상태: 온라인, 오류, 오프라인 */
+/* State at the top: online, error, offline */
 
 function showState(className, name, detail = "") {
-  if ($("state").textContent === name + detail) return; // 같은 말을 화면 읽기 프로그램이 계속 읽지 않게 한다
+  if ($("state").textContent === name + detail) return; // so that screen readers do not repeat the same words
   $("state").replaceChildren(el("b", className, name));
   if (detail) $("state").append(el("span", "note", detail));
 }
 
-/* 물어보기 */
+/* Ask the server */
 
 let lastTime = "";
 
@@ -286,8 +286,8 @@ async function refresh() {
     response = await fetch("api/status", { signal: AbortSignal.timeout(5000) });
     text = await response.text();
   } catch {
-    // 답이 없다. 홈서버가 꺼졌는지, 대시보드나 SSH만 멈췄는지는 여기서 알 수 없다.
-    showState("offline", "오프라인", `홈서버나 대시보드가 꺼졌거나 SSH 연결이 끊겼어요${lastTime && ` · ${lastTime}까지의 상태`}`);
+    // No answer. The page cannot tell if the server is off or if only the dashboard or SSH stopped.
+    showState("offline", "Offline", `The server or the dashboard is off, or SSH is disconnected${lastTime && ` · last state from ${lastTime}`}`);
     $("main").classList.add("stale");
     return;
   }
@@ -301,16 +301,16 @@ async function refresh() {
     showTmux(s.tmux, Date.parse(s.time) / 1000);
     processes = s.processes;
     showProcesses();
-    lastTime = new Date(s.time).toLocaleTimeString("ko-KR");
-    if (s.problems.length) showState("error", "오류", s.problems.map((p) => p.text).join(" · "));
-    else showState("", "온라인");
-  } catch (error) { // 답은 왔는데 읽거나 그리다가 실패했다. 대시보드의 버그다
+    lastTime = new Date(s.time).toLocaleTimeString("en-GB");
+    if (s.problems.length) showState("error", "Error", s.problems.join(" · "));
+    else showState("", "Online");
+  } catch (error) { // there was an answer, but reading or drawing it failed. That is a bug in the dashboard
     console.error(error);
-    showState("error", "오류", `대시보드에 문제가 생겼어요 (${error.message})`);
+    showState("error", "Error", `The dashboard has a problem (${error.message})`);
   }
 }
 
-// 다른 탭을 보는 동안에는 쉰다.
+// Rest while another tab is open.
 async function loop() {
   if (!document.hidden) await refresh();
   setTimeout(loop, 2000);

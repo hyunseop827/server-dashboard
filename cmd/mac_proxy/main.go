@@ -1,4 +1,4 @@
-// mac_proxy는 맥북에서 켠다. ssh가 접속하면 그 내용을 UDP로 home_agent에 보낸다.
+// mac_proxy runs on the Mac. When ssh connects, it sends the data to home_agent over UDP.
 package main
 
 import (
@@ -10,12 +10,12 @@ import (
 )
 
 func main() {
-	port := flag.Int("port", 2222, "ssh가 접속할 맥북 포트")
-	server := flag.String("server", "127.0.0.1:9000", "home_agent의 UDP 주소")
-	flag.IntVar(&tunnel.DropPercent, "drop", 0, "시험용: 보낼 패킷 중 일부러 버릴 비율(%)")
+	port := flag.Int("port", 2222, "port on the Mac that ssh connects to")
+	server := flag.String("server", "127.0.0.1:9000", "UDP address of home_agent")
+	flag.IntVar(&tunnel.DropPercent, "drop", 0, "for tests: how many packets to drop on purpose (%)")
 	flag.Parse()
 
-	// 127.0.0.1에서만 기다린다. 같은 와이파이의 다른 기기는 접속할 수 없다.
+	// Only accept connections from 127.0.0.1. Other devices on the same Wi-Fi cannot connect.
 	ln, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: *port})
 	if err != nil {
 		log.Fatal(err)
@@ -24,6 +24,6 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("ssh를 기다리는 중: ssh -p %d hyunseop@127.0.0.1", *port)
+	log.Printf("waiting for ssh: ssh -p %d hyunseop@127.0.0.1", *port)
 	log.Fatal(client.Serve(ln))
 }

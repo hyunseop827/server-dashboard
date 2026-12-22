@@ -1,9 +1,9 @@
-// Package screen은 홈서버의 상태를 터미널에 글자로 그린다.
-// 홈서버 노트북에는 창을 띄우는 프로그램이 없어서, 브라우저 대신 이것을 화면에 띄운다.
+// Package screen draws the state of the home server on a terminal as text.
+// The laptop has no windows or browser, so this is what its screen shows.
 //
-//	screen.go  터미널 준비하기, 1초마다 다시 그리기
-//	draw.go    무엇을 어디에 그릴지
-//	canvas.go  글자를 놓는 판
+//	screen.go  prepares the terminal and draws again every second
+//	draw.go    what to draw and where
+//	canvas.go  the board that the letters are put on
 package screen
 
 import (
@@ -22,30 +22,30 @@ import (
 )
 
 const (
-	bigFont  = "Lat15-Terminus32x16" // 한 글자가 가로 16, 세로 32픽셀이라 조금 떨어져서도 보인다
-	fontTime = 10 * time.Second      // 화면 크기가 바뀌면 이만큼은 글꼴을 계속 다시 키운다
+	bigFont  = "Lat15-Terminus32x16" // one letter is 16x32 pixels, so it can be read from further away
+	fontTime = 10 * time.Second      // after the size of the screen changes, set the font again for this long
 )
 
-// Run은 ctx가 끝날 때까지 1초마다 화면을 다시 그린다. 상태는 last가 준다.
+// Run draws the screen again every second until ctx ends. The state comes from last.
 //
-// 바뀐 곳만 고치지 않고 매번 전부 다시 그린다. 콘솔에는 커널이 보내는 메시지가 끼어들거나
-// 부팅 중에 색이 원래대로 돌아갈 수 있는데, 다시 그리면 1초 안에 고쳐진다.
+// It draws everything every time, not only what changed. Messages from the kernel can get in the
+// way and the colors can be reset during boot. Drawing again repairs that within a second.
 func Run(ctx context.Context, last func() status.Status) error {
 	if width, _ := terminalSize(); width == 0 {
-		return errors.New("터미널에서만 그릴 수 있습니다")
+		return errors.New("this can only draw on a terminal")
 	}
-	console := os.Getenv("TERM") == "linux" // 노트북 화면. 맥북에서 SSH로 켜면 다른 이름이다
+	console := os.Getenv("TERM") == "linux" // the screen of the laptop. Over SSH the terminal has another name
 
-	// 키보드를 눌러도 글자가 찍히거나 화면이 멈추지(Ctrl+S) 않게 하고, 누른 글자는 버린다.
-	settings := run("stty", "-g") // 지금 설정
+	// Do not print the keys that are pressed, do not let Ctrl+S stop the screen, and ignore all keys.
+	settings := run("stty", "-g") // the settings now
 	run("stty", "-echo", "-icanon", "-ixon")
 	go io.Copy(io.Discard, os.Stdin)
-	fmt.Print("\x1b[?1049h") // 지금 화면을 따로 보관한다
+	fmt.Print("\x1b[?1049h") // put the current screen aside
 	defer func() {
 		if console {
-			fmt.Print("\x1b]R") // 색을 원래대로
+			fmt.Print("\x1b]R") // original colors
 		}
-		fmt.Print("\x1b[0m\x1b[H\x1b[2J\x1b[?1049l\x1b[?25h") // 지우고, 보관한 화면과 커서를 되돌린다
+		fmt.Print("\x1b[0m\x1b[H\x1b[2J\x1b[?1049l\x1b[?25h") // clear, then bring back the old screen and the cursor
 		run("stty", settings)
 	}()
 
@@ -54,11 +54,11 @@ func Run(ctx context.Context, last func() status.Status) error {
 	var width, height int
 	var changed time.Time
 	for {
-		if w, h := terminalSize(); w != width || h != height { // 창 크기는 언제든 바뀔 수 있다
+		if w, h := terminalSize(); w != width || h != height { // the size can change at any time
 			width, height, changed = w, h, time.Now()
 		}
-		// 콘솔에서는 글꼴을 키운다. 부팅 중에 그래픽 장치가 늦게 켜지면 다른 프로그램이 글꼴을
-		// 원래대로 돌려놓는데, 글꼴이 바뀌면 화면 크기도 바뀌므로 그때 다시 키운다.
+		// Use a bigger font on the console. If the graphics driver starts late during boot, another
+		// program resets the font. That also changes the size of the screen, so then set it again.
 		if console && time.Since(changed) < fontTime {
 			run("setfont", bigFont)
 			width, height = terminalSize()
@@ -74,17 +74,17 @@ func Run(ctx context.Context, last func() status.Status) error {
 	}
 }
 
-// terminalSize는 터미널이 가로 몇 칸, 세로 몇 줄인지 커널에게 물어본다. 터미널이 아니면 0이다.
+// terminalSize asks the kernel how many columns and rows the terminal has. 0 without a terminal.
 func terminalSize() (width, height int) {
 	var size struct{ rows, columns, x, y uint16 }
 	syscall.Syscall(syscall.SYS_IOCTL, os.Stdout.Fd(), syscall.TIOCGWINSZ, uintptr(unsafe.Pointer(&size)))
 	return int(size.columns), int(size.rows)
 }
 
-// run은 터미널의 설정을 바꾸는 명령을 실행한다. 실패해도 그릴 수는 있으므로 오류는 무시한다.
+// run runs a command that changes the terminal. Drawing works without it, so errors are ignored.
 func run(name string, args ...string) string {
 	cmd := exec.Command(name, args...)
-	cmd.Stdin = os.Stdin // stty와 setfont는 자기 입력에 연결된 터미널을 바꾼다
+	cmd.Stdin = os.Stdin // stty and setfont change the terminal that is connected to their input
 	out, _ := cmd.Output()
 	return strings.TrimSpace(string(out))
 }

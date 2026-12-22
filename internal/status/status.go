@@ -1,14 +1,14 @@
-// Package status는 홈서버의 상태를 읽는다.
+// Package status reads the state of the home server.
 //
-// 리눅스는 상태를 파일처럼 보여 준다. /proc에는 프로세스와 커널의 정보가,
-// /sys에는 장치의 정보가 있다. 여기서는 그 파일들을 읽기만 한다. root 권한은 필요 없다.
+// Linux shows its state as files: /proc has processes and kernel numbers, /sys has devices.
+// This package only reads those files. It does not need root.
 //
-//	status.go   2초마다 읽어서 보관하기
-//	system.go   CPU, 메모리, 디스크, 온도, 배터리
-//	network.go  IP 주소와 전송 속도
-//	ssh.go      SSH 접속
-//	work.go     tmux와 프로세스
-//	problem.go  사람이 확인해야 할 일 (실패한 서비스, 높은 온도 등)
+//	status.go   read everything every 2 seconds and keep it
+//	system.go   CPU, memory, disks, temperature, battery
+//	network.go  IP addresses and speed
+//	ssh.go      SSH connections
+//	work.go     tmux and processes
+//	problem.go  things that need attention (failed services, high temperature and so on)
 package status
 
 import (
@@ -19,11 +19,11 @@ import (
 )
 
 const (
-	Interval    = 2 * time.Second // 읽는 간격
-	historySize = 300             // 그래프용으로 보관하는 개수. 2초마다 300개면 10분이다
+	Interval    = 2 * time.Second // time between two reads
+	historySize = 300             // points kept for the graphs. One every 2 seconds, so 300 is 10 minutes
 )
 
-// Status는 화면에 보여 줄 내용 전체다. 그대로 JSON이 되어 브라우저로 간다.
+// Status is everything the dashboard shows. The browser gets it as JSON.
 type Status struct {
 	Time      time.Time     `json:"time"`
 	Host      Host          `json:"host"`
@@ -31,49 +31,49 @@ type Status struct {
 	Memory    Memory        `json:"memory"`
 	Disks     []Disk        `json:"disks"`
 	Sensors   []Sensor      `json:"sensors"`
-	Battery   *Battery      `json:"battery"` // 배터리가 없으면 null
+	Battery   *Battery      `json:"battery"` // null without a battery
 	Network   []Interface   `json:"network"`
 	SSH       []SSH         `json:"ssh"`
 	Tmux      []TmuxSession `json:"tmux"`
 	Processes Processes     `json:"processes"`
-	Problems  []Problem     `json:"problems"` // 비어 있으면 이상이 없다
-	History   []Point       `json:"history"`  // 오래된 것부터
+	Problems  []string      `json:"problems"` // empty when all is well
+	History   []Point       `json:"history"`  // oldest first
 }
 
-// Point는 그래프의 점 하나다.
+// Point is one point of a graph.
 type Point struct {
 	CPU    float64 `json:"cpu"`    // %
 	Memory float64 `json:"memory"` // %
-	Temp   float64 `json:"temp"`   // CPU 온도. 모르면 0
+	Temp   float64 `json:"temp"`   // CPU temperature, 0 if unknown
 }
 
-// counters는 켜진 뒤로 계속 쌓이기만 하는 값이다.
-// 리눅스는 "지금 CPU 몇 %"를 알려 주지 않는다. 쌓인 값을 두 번 읽고 그 차이로 계산한다.
+// counters are values that only grow after boot.
+// Linux does not say "the CPU is at 30% now". Read a counter twice and use the difference.
 type counters struct {
 	time    time.Time
 	cpu     []cpuTime
 	network map[string]traffic
-	process map[int]uint64 // PID마다 쓴 CPU 시간
+	process map[int]uint64 // CPU time used by each PID
 }
 
-// Monitor는 상태를 2초마다 읽어 두었다가, 물어보면 마지막으로 읽은 것을 준다.
+// Monitor reads the state every 2 seconds and returns the last one when asked.
 type Monitor struct {
 	sshPort  uint16
-	before   counters // 지난번에 읽은 값. Run만 쓴다
-	failed   []string // 실패한 서비스
+	before   counters // the values from last time, used only by Run
+	failed   []string // failed services
 	failedAt time.Time
 
-	mu   sync.Mutex // last는 Run이 쓰고 웹 서버가 읽으므로 잠근다
+	mu   sync.Mutex // Run writes last while the web server reads it
 	last Status
 }
 
 func NewMonitor(sshPort uint16) *Monitor {
 	m := &Monitor{sshPort: sshPort}
-	m.read() // 비교할 첫 값
+	m.read() // the first values to compare with
 	return m
 }
 
-// Run은 2초마다 상태를 읽는다. 끝나지 않으므로 고루틴으로 켠다.
+// Run reads the state every 2 seconds. It never ends, so start it as a goroutine.
 func (m *Monitor) Run() {
 	for {
 		time.Sleep(Interval)
@@ -81,7 +81,7 @@ func (m *Monitor) Run() {
 	}
 }
 
-// Last는 마지막으로 읽은 상태를 준다.
+// Last returns the state that was read last.
 func (m *Monitor) Last() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -122,21 +122,21 @@ func (m *Monitor) read() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s.History = []Point{}
-	if !first { // 첫 번째는 비교할 값이 없어서 CPU 사용률이 0이다. 그래프에 넣지 않는다
+	if !first { // the first time there is nothing to compare with and the CPU usage is 0, so leave it out
 		s.History = addPoint(m.last.History, s.point())
 	}
 	m.last = s
 }
 
-// addPoint는 점을 하나 더하고, 너무 많으면 오래된 것을 버린다.
-// 웹 서버가 history를 아직 읽고 있을 수 있으므로, 고치지 않고 새로 만든다.
+// addPoint adds a point and drops the oldest ones when there are too many.
+// It makes a new slice, because the web server may still be reading the old one.
 func addPoint(history []Point, p Point) []Point {
 	history = history[max(0, len(history)-historySize+1):]
 	return append(slices.Clone(history), p)
 }
 
 func (s *Status) point() Point {
-	round := func(n float64) float64 { return math.Round(n*10) / 10 } // 300개를 보내므로 짧게 줄인다
+	round := func(n float64) float64 { return math.Round(n*10) / 10 } // 300 points are sent, so keep them short
 	p := Point{CPU: round(s.CPU.Usage)}
 	if s.Memory.Total > 0 {
 		p.Memory = round(float64(s.Memory.Used) / float64(s.Memory.Total) * 100)
@@ -149,9 +149,9 @@ func (s *Status) point() Point {
 	return p
 }
 
-// rate는 쌓인 값 두 개로 1초에 얼마나 늘었는지 계산한다.
+// rate turns two readings of a counter into the growth per second.
 func rate(before, now uint64, elapsed time.Duration) float64 {
-	if now < before || elapsed <= 0 { // 장치가 다시 켜지면 0부터 다시 쌓인다
+	if now < before || elapsed <= 0 { // a device that restarts counts from 0 again
 		return 0
 	}
 	return float64(now-before) / elapsed.Seconds()
