@@ -20,7 +20,7 @@ func draw(v view, s status.Status, now time.Time, width, height int, console boo
 	drawTabs(line, v)
 	switch v.tab {
 	case systemTab:
-		drawSystem(rest, s, now)
+		drawSystem(rest, v, s, now)
 	case sessionTab:
 		left, right := rest.left(rest.width / 2)
 		drawSSH(left, s.SSH)
@@ -80,19 +80,23 @@ func drawTabs(a area, v view) {
 		}
 		x = a.put(x, 0, color, fmt.Sprintf(" %d %s ", i+1, name)) + 1
 	}
-	if v.tab == processTab {
-		_, rest := a.left(x)
+	_, rest := a.left(x)
+	switch v.tab {
+	case systemTab:
+		rest.right(0, soft, "↑↓ logo ")
+	case processTab:
 		rest.right(0, soft, "↑↓ choose   k signal   / filter   s sort ")
 	}
 }
 
 /* Tab 1: everything about the hardware, next to the logo */
 
-func drawSystem(a area, s status.Status, now time.Time) {
+func drawSystem(a area, v view, s status.Status, now time.Time) {
 	in := a.box("SYSTEM", "")
-	if left, right := in.left(in.width * 2 / 5); right.width >= 45 {
-		drawLogo(left, now)
-		_, in = right.left(3)
+	logo := logos[(ownLogo(s.Host.IDs)+v.logo)%len(logos)]
+	if left, right := in.left(len(logo.body[0]) + 8); right.width >= 45 {
+		drawLogo(left, logo, now)
+		in = right
 	}
 	rows := systemRows(s)
 	if len(rows) > in.height { // too little room for empty rows
@@ -309,11 +313,16 @@ func drawProcesses(a area, v view, all []status.Process) {
 	drawFilter(in, v, len(list))
 
 	const format = "%7s  %-10s  %-8s  %6s  %7s  %7s  %s"
-	cpu, memory := "CPU%↓", "MEMORY"
-	if v.byMemory {
-		cpu, memory = "CPU%", "MEMORY↓"
+	pid, cpu, memory := "PID", "CPU%", "MEMORY"
+	switch v.order {
+	case byCPU:
+		cpu += "↓"
+	case byMemory:
+		memory += "↓"
+	case byPID:
+		pid += "↑"
 	}
-	in.put(0, 1, soft, fmt.Sprintf(format, "PID", "USER", "STATE", cpu, memory, "AGE", "COMMAND"))
+	in.put(0, 1, soft, fmt.Sprintf(format, pid, "USER", "STATE", cpu, memory, "AGE", "COMMAND"))
 	for i, p := range list[first:last] {
 		in.put(0, 2+i, white, fmt.Sprintf(format, fmt.Sprint(p.PID), cut(p.User, 10), p.State, fmt.Sprintf("%.1f", p.CPU),
 			bytes(p.Memory), duration(time.Duration(p.Seconds)*time.Second), shortCommand(p.Command)))

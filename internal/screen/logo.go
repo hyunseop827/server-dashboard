@@ -1,101 +1,162 @@
 package screen
 
 import (
-	_ "embed"
+	"embed"
 	"math"
+	"slices"
 	"strings"
 	"time"
 )
 
-// The Debian logo as fastfetch has it (MIT license). Another text in this file turns the same way.
+// Each file is a logo from https://github.com/fastfetch-cli/fastfetch, which allows this as long as
+// its LICENSE stays next to them. To add one, name it after the ID in /etc/os-release:
 //
-//go:embed logo.txt
-var logoText string
+//	$1=red $2=white side=red     the color after $1, the color after $2, and that of the sides
+//	        $2_,met$$$$$$gg.     the logo, where $$ is the letter $
+//	                             an empty line
+//	 __| |___| |__(_)__ _ _ _    the name
+//
+//go:embed logos/*.txt
+var logoFiles embed.FS
 
-// These follow spin=yz, speed=1.2 and light=bottom-right in ~/.config/fetch/config.
 const (
-	turnSpeed = 1.44           // around the vertical axis, in radians per second. A full circle is 6.28
-	rollSpeed = 1.2            // like a wheel
-	shades    = ".,-~:;=!*#$@" // from dark to bright
+	thickness = 3.2 // of a logo, in letters
+	turnTime  = 8   // seconds for a full turn
 )
 
-var toLight = vector{0.41, 0.82, 0.41} // to the right, down, and out of the screen
-
-type vector struct{ x, y, z float64 } // y goes down, z comes out of the screen
-
-// surface is a small piece of the outside of the logo. A piece is bright when it faces the light.
-type surface struct{ at, faces vector }
-
-var logo = buildLogo(logoText)
-
-// buildLogo makes a solid shape out of text. Big letters are thick and small ones like . are thin.
-func buildLogo(text string) []surface {
-	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
-	columns := 0
-	for _, line := range lines {
-		columns = max(columns, len(line))
-	}
-	thickness := func(column, row int) float64 {
-		if row < 0 || row >= len(lines) || column < 0 || column >= len(lines[row]) || lines[row][column] == ' ' {
-			return 0
-		}
-		if strings.ContainsRune(".,`'\"-_:;", rune(lines[row][column])) {
-			return 0.45
-		}
-		return 1
-	}
-
-	// Cover each letter with 3x5 pieces, on the front, the back and the sides.
-	// A letter is twice as high as it is wide, so a column counts as 0.5 and a row as 1.
-	var pieces []surface
-	for row := range lines {
-		for column := range columns {
-			z := thickness(column, row)
-			if z == 0 {
-				continue
-			}
-			slopeX := thickness(column-1, row) - thickness(column+1, row)
-			slopeY := (thickness(column, row-1) - thickness(column, row+1)) / 2
-			slope := math.Hypot(slopeX, slopeY)
-			long := math.Hypot(slope, 1)
-			for i := range 15 {
-				x := (float64(column) + (float64(i%3)+0.5)/3 - float64(columns)/2) * 0.5
-				y := float64(row) + (float64(i/3)+0.5)/5 - float64(len(lines))/2
-				pieces = append(pieces,
-					surface{vector{x, y, z}, vector{slopeX / long, slopeY / long, 1 / long}},
-					surface{vector{x, y, -z}, vector{slopeX / long, slopeY / long, -1 / long}})
-				for side := -0.8; side < 1 && slope > 0; side += 0.4 {
-					pieces = append(pieces, surface{vector{x, y, z * side}, vector{slopeX / slope, slopeY / slope, 0}})
-				}
-			}
-		}
-	}
-	return pieces
+type logo struct {
+	id         string
+	body, name [][]cell
+	side       cell
 }
 
-// drawLogo draws the logo as it is turned at this moment.
-func drawLogo(a area, now time.Time) {
-	seconds := float64(now.UnixMilli()) / 1000
-	sinTurn, cosTurn := math.Sincos(seconds * turnSpeed)
-	sinRoll, cosRoll := math.Sincos(seconds * rollSpeed)
-	turn := func(v vector) vector {
-		x, z := v.x*cosTurn+v.z*sinTurn, v.z*cosTurn-v.x*sinTurn
-		return vector{x*cosRoll - v.y*sinRoll, x*sinRoll + v.y*cosRoll, z}
-	}
+var logos = readLogos()
 
-	const distance = 26                                     // from the eye to the logo
-	size := min(float64(a.height), float64(a.width)/2) / 21 // it has 17 rows, and needs more while it rolls
-	nearest := make([]float64, a.width*a.height)            // what is in front hides what is behind it
-	for _, piece := range logo {
-		at, faces := turn(piece.at), turn(piece.faces)
-		near := distance / (distance - at.z) // things that are nearer look bigger
-		x := int(float64(a.width)/2 + at.x*near*size*2)
-		y := int(float64(a.height)/2 + at.y*near*size)
-		if x < 0 || x >= a.width || y < 0 || y >= a.height || near <= nearest[y*a.width+x] {
+func readLogos() []logo {
+	var logos []logo
+	files, _ := logoFiles.ReadDir("logos")
+	for _, file := range files {
+		data, _ := logoFiles.ReadFile("logos/" + file.Name())
+		text := strings.NewReplacer("$$", "$", "$1", "\x01", "$2", "\x02", "$3", "\x03", "$4", "\x04", "$5", "\x05").Replace(string(data))
+		head, text, _ := strings.Cut(text, "\n")
+		body, name, _ := strings.Cut(text, "\n\n")
+
+		colors := map[string]color{}
+		for _, field := range strings.Fields(head) {
+			key, name, _ := strings.Cut(field, "=")
+			colors[key] = color(slices.Index(colorNames, name))
+		}
+		logos = append(logos, logo{
+			id:   strings.TrimSuffix(file.Name(), ".txt"),
+			body: readArt(body, colors["\x01"], colors),
+			name: readArt(name, white, colors),
+			side: cell{mostUsed(body), colors["side"]},
+		})
+	}
+	return logos
+}
+
+// readArt returns the rows of letters with their colors, and makes them all equally long.
+func readArt(text string, now color, colors map[string]color) [][]cell {
+	var rows [][]cell
+	width := 0
+	for line := range strings.Lines(text) {
+		var row []cell
+		for _, letter := range strings.TrimSuffix(line, "\n") {
+			if mark, ok := colors[string(letter)]; ok {
+				now = mark
+			} else {
+				row = append(row, cell{letter, now})
+			}
+		}
+		rows = append(rows, row)
+		width = max(width, len(row))
+	}
+	for i, row := range rows {
+		rows[i] = append(row, slices.Repeat([]cell{{' ', now}}, width-len(row))...)
+	}
+	return rows
+}
+
+// mostUsed returns the letter that a text has the most of.
+func mostUsed(text string) rune {
+	best, most := ' ', 0
+	for _, letter := range text {
+		if n := strings.Count(text, string(letter)); letter > ' ' && n > most {
+			best, most = letter, n
+		}
+	}
+	return best
+}
+
+// ownLogo returns the number of the logo of this system. Systems without one get the logo of Linux.
+func ownLogo(ids []string) int {
+	for _, id := range append(ids, "linux") {
+		if i := slices.IndexFunc(logos, func(l logo) bool { return l.id == id }); i >= 0 {
+			return i
+		}
+	}
+	return 0
+}
+
+// drawLogo draws a logo as it is turned at this moment, and the name below it if there is room.
+// It turns like a door, so a letter never leaves its row.
+func drawLogo(a area, l logo, now time.Time) {
+	turn := 2 * math.Pi * float64(now.UnixMilli()%(turnTime*1000)) / (turnTime * 1000)
+	turn -= 0.75 * math.Sin(turn) // slower while the front can be read
+	name := l.name
+	if a.height < len(l.body)+1+len(name) {
+		name = nil
+	}
+	_, a = a.top((a.height - len(l.body) - 1 - len(name)) / 2)
+	left := (a.width - len(l.body[0])) / 2
+	for y, row := range l.body {
+		for x := range a.width {
+			letter := l.see(row, float64(x-left), turn)
+			a.put(x, y, letter.color, string(letter.char))
+		}
+	}
+	for y, row := range name {
+		for x, letter := range row {
+			a.put((a.width-len(row))/2+x, len(l.body)+1+y, letter.color, string(letter.char))
+		}
+	}
+}
+
+// Letters that look like each other in a mirror.
+const mirror = "`',./\\()[]{}<>bdpqPY"
+
+// see returns what the eye sees of a row at place x. This is a row from above:
+//
+//	   back
+//	┌──┐ ┌─────┐
+//	└──┘ └─────┘
+//	   front
+//
+// It goes away from the eye in a straight line, until there is a letter.
+func (l logo) see(row []cell, x, turn float64) cell {
+	sin, cos := math.Sincos(turn)
+	middle := float64(len(row)-1) / 2
+	gap := false
+	for away := -middle - thickness; away < middle+thickness; away += 0.25 {
+		// Where this place is when the logo is not turned.
+		column := int(math.Round(middle + (x-middle)*cos + away*sin))
+		depth := away*cos - (x-middle)*sin
+		if math.Abs(depth) > thickness/2 {
+			continue // in front of the logo or behind it
+		}
+		if column < 0 || column >= len(row) || row[column].char == ' ' {
+			gap = true // next to a letter or between two, so only a side can come now
 			continue
 		}
-		nearest[y*a.width+x] = near
-		light := max(0, faces.x*toLight.x+faces.y*toLight.y+faces.z*toLight.z)
-		a.put(x, y, red, string(shades[int((0.1+0.89*min(1, light))*float64(len(shades)))]))
+		if gap {
+			return l.side
+		}
+		letter := row[column]
+		if i := strings.IndexRune(mirror, letter.char); i >= 0 && cos < 0 {
+			letter.char = rune(mirror[i^1]) // the other one of the two
+		}
+		return letter
 	}
+	return cell{' ', black}
 }

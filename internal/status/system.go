@@ -35,20 +35,23 @@ func toUint(s string) uint64 {
 
 // Host is the basic information about the server.
 type Host struct {
-	Name   string  `json:"name"`
-	OS     string  `json:"os"`
-	Kernel string  `json:"kernel"`
-	Uptime float64 `json:"uptime"` // seconds since boot
+	Name   string   `json:"name"`
+	OS     string   `json:"os"`
+	IDs    []string `json:"-"` // short name of the system, then of those it is made from: linuxmint, ubuntu, debian
+	Kernel string   `json:"kernel"`
+	Uptime float64  `json:"uptime"` // seconds since boot
 }
 
 func readHost(uptime float64) Host {
 	name, _ := os.Hostname()
 	h := Host{Name: name, Kernel: readText("/proc/sys/kernel/osrelease"), Uptime: uptime}
+	release := map[string]string{}
 	for line := range strings.Lines(readText("/etc/os-release")) {
-		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "PRETTY_NAME="); ok {
-			h.OS = strings.Trim(v, `"`)
-		}
+		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		release[key] = strings.Trim(value, `"`)
 	}
+	h.OS = release["PRETTY_NAME"]
+	h.IDs = strings.Fields(release["ID"] + " " + release["ID_LIKE"])
 	return h
 }
 

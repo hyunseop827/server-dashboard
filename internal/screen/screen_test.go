@@ -35,7 +35,7 @@ func sample() status.Status {
 		}}},
 		Processes: []status.Process{
 			{PID: 1, User: "root", Memory: 3, Command: "/sbin/init"},
-			{PID: 812, User: "root", Memory: 2, Command: "/usr/sbin/sshd -D"},
+			{PID: 812, User: "root", Memory: 9, Command: "/usr/sbin/sshd -D"},
 			{PID: 2431, User: "hyunseop", CPU: 100, Command: "make " + korean},
 			{PID: 2440, User: "hyunseop", CPU: 5, Command: "claude"},
 		},
@@ -52,11 +52,14 @@ func press(s status.Status, keys ...string) view {
 }
 
 func drawText(v view, s status.Status, width, height int) []string {
-	c := draw(v, s, time.Unix(0, 0), width, height, true)
+	return rows(draw(v, s, time.Unix(0, 0), width, height, true))
+}
+
+func rows(c *canvas) []string {
 	var lines []string
-	for y := range height {
+	for y := range c.height {
 		var line strings.Builder
-		for _, cell := range c.cells[y*width : (y+1)*width] {
+		for _, cell := range c.cells[y*c.width : (y+1)*c.width] {
 			if cell.char != 0 {
 				line.WriteRune(cell.char)
 			}
@@ -171,17 +174,19 @@ func TestProcessList(t *testing.T) {
 		want   []int // PIDs
 		chosen int   // the row
 	}{
-		{"3", []int{2431, 2440, 1, 812}, 0},                    // by CPU, then by memory
-		{"3 s", []int{1, 812, 2431, 2440}, 0},                  // by memory
-		{"3 down s", []int{1, 812, 2431, 2440}, 3},             // the same process stays chosen
-		{"3 down down up up up", []int{2431, 2440, 1, 812}, 0}, // stops at the ends
-		{"3 pagedown", []int{2431, 2440, 1, 812}, 3},
+		{"3", []int{2431, 2440, 812, 1}, 0},                    // by CPU, then by memory
+		{"3 s", []int{812, 1, 2431, 2440}, 0},                  // by memory
+		{"3 s s", []int{1, 812, 2431, 2440}, 0},                // by PID
+		{"3 s s s", []int{2431, 2440, 812, 1}, 0},              // by CPU again
+		{"3 down s", []int{812, 1, 2431, 2440}, 3},             // the same process stays chosen
+		{"3 down down up up up", []int{2431, 2440, 812, 1}, 0}, // stops at the ends
+		{"3 pagedown", []int{2431, 2440, 812, 1}, 3},
 		{"3 / S S H", []int{812}, 0},
 		{"3 / 2 4 3", []int{2431}, 0},
 		{"3 / r o SPACE i n", []int{1}, 0}, // both words must be there
 		{"3 / x", nil, 0},
 		{"3 / x backspace c l enter s", []int{2440}, 0}, // after Enter, s is a command again
-		{"3 / x esc", []int{2431, 2440, 1, 812}, 0},
+		{"3 / x esc", []int{2431, 2440, 812, 1}, 0},
 	} {
 		keys := strings.Fields(c.keys)
 		if i := slices.Index(keys, "SPACE"); i >= 0 {
@@ -251,19 +256,50 @@ func TestSignals(t *testing.T) {
 	}
 }
 
+// At the start of a turn a logo looks exactly as in its file. At any other time there is also something to see.
 func TestLogo(t *testing.T) {
-	for i := range 100 {
-		c := newCanvas(46, 29, true)
-		drawLogo(c.all(), time.UnixMilli(int64(i)*137))
-		letters := 0
-		for _, cell := range c.cells {
-			if cell.char != ' ' {
-				letters++
+	for _, l := range logos {
+		width, height := max(len(l.body[0]), len(l.name[0])), len(l.body)+1+len(l.name)
+		if len(l.name[0]) > len(l.body[0])+8 || height > 29 {
+			t.Errorf("%s does not fit on the laptop screen", l.id)
+		}
+		c := newCanvas(width, height, true)
+		drawLogo(c.all(), l, time.UnixMilli(0))
+		for y, row := range append(append(slices.Clone(l.body), nil), l.name...) {
+			for x, want := range row {
+				got := c.cells[y*width+(width-len(row))/2+x]
+				if got.char != want.char || got.char != ' ' && got.color != want.color || !drawable(got.char) || got.color > white {
+					t.Fatalf("%s, row %d, column %d: got %c in color %d, want %c in color %d", l.id, y, x, got.char, got.color, want.char, want.color)
+				}
 			}
 		}
-		if letters < 40 {
-			t.Errorf("picture %d has only %d letters", i, letters)
+		for i := range 100 {
+			c := newCanvas(width, len(l.body), true) // no room for the name
+			drawLogo(c.all(), l, time.UnixMilli(int64(i)*137))
+			for y, row := range rows(c) {
+				if strings.TrimSpace(row) == "" {
+					t.Errorf("%s: row %d of picture %d is empty", l.id, y, i)
+				}
+			}
 		}
+	}
+}
+
+func TestOwnLogo(t *testing.T) {
+	for _, c := range []struct{ ids, want string }{
+		{"debian", "debian"},
+		{"neon ubuntu debian", "ubuntu"}, // the closest one that is there
+		{"templeos", "linux"},
+		{"", "linux"},
+	} {
+		if got := logos[ownLogo(strings.Fields(c.ids))].id; got != c.want {
+			t.Errorf("%q: got %s, want %s", c.ids, got, c.want)
+		}
+	}
+	s := sample()
+	s.Host.IDs = []string{"debian"}
+	if v := press(s, "down", "down", "up", "2", "down"); v.logo%len(logos) != 1 { // on the other tabs it stays
+		t.Errorf("it went on by %d logos", v.logo%len(logos))
 	}
 }
 

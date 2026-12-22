@@ -21,13 +21,21 @@ const (
 	processTab
 )
 
+const (
+	byCPU = iota
+	byMemory
+	byPID
+	orders // how many there are
+)
+
 // view is what the person chose with the keyboard.
 type view struct {
-	tab      int
-	byMemory bool   // order of the processes, otherwise by CPU
-	filter   string // only show processes with these words
-	typing   bool   // letters go into the filter
-	chosen   int    // PID of the chosen process, 0 for whatever is at the top
+	tab    int
+	logo   int    // how many logos after that of this system
+	order  int    // of the processes
+	filter string // only show processes with these words
+	typing bool   // letters go into the filter
+	chosen int    // PID of the chosen process, 0 for whatever is at the top
 
 	target  *status.Process // the process that gets the signal, nil while the signal menu is closed
 	signal  int             // the chosen line of the menu
@@ -66,6 +74,12 @@ func (v *view) press(key string, all []status.Process) {
 	case "left":
 		v.tab = (v.tab + len(tabs) - 1) % len(tabs)
 	}
+	if v.tab == systemTab && key == "up" {
+		v.logo += len(logos) - 1
+	}
+	if v.tab == systemTab && key == "down" {
+		v.logo++
+	}
 	if v.tab != processTab {
 		return
 	}
@@ -75,7 +89,7 @@ func (v *view) press(key string, all []status.Process) {
 	case "esc":
 		v.filter, v.chosen = "", 0
 	case "s":
-		v.byMemory = !v.byMemory
+		v.order = (v.order + 1) % orders
 	case "k":
 		if len(list) > 0 {
 			v.target, v.signal, v.sure = &list[at], 0, false
@@ -131,11 +145,14 @@ func (v *view) list(all []status.Process) []status.Process {
 		}
 	}
 	slices.SortFunc(list, func(a, b status.Process) int {
-		byCPU, byMemory := cmp.Compare(b.CPU, a.CPU), cmp.Compare(b.Memory, a.Memory)
-		if v.byMemory {
-			return cmp.Or(byMemory, byCPU, a.PID-b.PID)
+		cpu, memory, pid := cmp.Compare(b.CPU, a.CPU), cmp.Compare(b.Memory, a.Memory), a.PID-b.PID
+		switch v.order {
+		case byMemory:
+			return cmp.Or(memory, cpu, pid)
+		case byPID:
+			return pid
 		}
-		return cmp.Or(byCPU, byMemory, a.PID-b.PID)
+		return cmp.Or(cpu, memory, pid)
 	})
 	return list
 }

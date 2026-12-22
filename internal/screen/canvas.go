@@ -23,6 +23,9 @@ const (
 	filled color = 8 // add this to color the background instead of the letter
 )
 
+// colorNames is how the files of the logos call them.
+var colorNames = []string{"black", "red", "green", "orange", "blue", "gray", "soft", "white"}
+
 var palette = [8]uint32{0x000000, 0xff5c5c, 0x2fcf57, 0xff9a1f, 0x4aa3ff, 0x4a4a4a, 0xa8a8a8, 0xf0f0f0}
 
 type cell struct {
@@ -212,7 +215,7 @@ func (c *canvas) clean(text string) string {
 
 // drawable tells if the font of the Linux console has the letter. It has little more than Latin letters.
 func drawable(r rune) bool {
-	return r < 0x100 || strings.ContainsRune("─│┌┐└┘■…↑↓", r)
+	return r < 0x100 || strings.ContainsRune("─│┌┐└┘■█…↑↓", r)
 }
 
 // runeWidth is the number of cells that a letter takes. Korean, Chinese and emoji take two.

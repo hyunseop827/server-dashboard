@@ -76,7 +76,8 @@ Linux shows its state as files. The commands on the right show the same values t
 | Run as a normal account | Everything it needs can be read without root. It also means that signals only reach the programs of `hyunseop`, because nobody has to log in to use the keyboard |
 | Signals only from the laptop screen | The web page stays without any way to change the server |
 | Signal, PID and start time | Linux gives the PID of an ended process to a new one. So before sending, it checks that the start time is the same |
-| Its own code for the logo | `fetch` draws on the same terminal, so the two cannot run on one screen. The logo is a text file, `internal/screen/logo.txt` |
+| Its own code for the logo | `fetch` draws on the same terminal, so the two cannot run on one screen |
+| One file for each logo | The logos are from `fastfetch`, in `internal/screen/logos/`. Only the penguin was drawn bigger, and NixOS got letters that the font of the console has. At first the file with the ID from `/etc/os-release` is used, such as `debian.txt`. `internal/screen/logo.go` says how to add one |
 | Send only the letters that changed | The logo changes 15 times a second. The whole screen is sent once a second, to repair what kernel messages or a new font did to it |
 | No libraries | What comes with Go is enough |
 

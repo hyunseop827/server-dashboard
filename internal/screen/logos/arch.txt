@@ -1,0 +1,25 @@
+$1=blue $2=blue side=white
+                  -`
+                 .o+`
+                `ooo/
+               `+oooo:
+              `+oooooo:
+              -+oooooo+:
+            `/:-:++oooo+:
+           `/++++/+++++++:
+          `/++++++++++++++:
+         `/+++o$2oooooooo$1oooo/`
+        ./$2ooosssso++osssssso$1+`
+$2       .oossssso-````/ossssss+`
+      -osssssso.      :ssssssso.
+     :osssssss/        osssso+++.
+    /ossssssss/        +ssssooo/-
+  `/ossssso+/:-        -:/+osssso+-
+ `+sso+:-`                 `.-/+oso:
+`++:.                           `-/+/
+.`                                 `/
+
+             _
+ __ _ _ _ __| |_
+/ _` | '_/ _| ' \
+\__,_|_| \__|_||_|

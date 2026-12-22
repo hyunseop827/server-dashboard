@@ -55,10 +55,10 @@ sudo systemctl daemon-reload
 | Key | What it does |
 |---|---|
 | `1` `2` `3` | System, Sessions (SSH and tmux), Processes |
-| `↑` `↓` | choose a process |
+| `↑` `↓` | choose a process, or the logo next to the hardware |
 | `k` | send a signal to it. It asks again before it sends anything |
 | `/` | filter by command, account or PID. `Enter` when done, `Esc` to clear |
-| `s` | sort by CPU or by memory |
+| `s` | sort by CPU, memory or PID |
 | `Ctrl+Alt+F2` | login prompt. `Ctrl+Alt+F1` goes back to the dashboard |
 
 Nobody has to log in first, so anyone at the laptop can end the programs of `hyunseop`, but not those of other accounts such as root.
