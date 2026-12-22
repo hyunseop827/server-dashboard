@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +20,7 @@ type SSH struct {
 	Command string  `json:"command"` // program running now, "" if it only forwards a port
 	Waiting bool    `json:"waiting"` // the shell is waiting for a command
 	Seconds float64 `json:"seconds"` // seconds since it connected
+	Path    string  `json:"-"`       // folder of its shell, "" if unknown
 }
 
 // readPeers finds everyone who is connected to a port of this computer.
@@ -82,6 +85,7 @@ func findSSH(proc string, peers []netip.AddrPort, processes map[int]process, upt
 
 		env := readEnv(proc, p.pid)
 		c.TTY = strings.TrimPrefix(env["SSH_TTY"], "/dev/")
+		c.Path, _ = os.Readlink(filepath.Join(proc, strconv.Itoa(p.pid), "cwd"))
 		// "192.168.0.5 53211 192.168.0.10 22": their address and port, my address and port
 		if f := strings.Fields(env["SSH_CONNECTION"]); len(f) == 4 {
 			peer, _ := netip.ParseAddrPort(net.JoinHostPort(f[0], f[1]))

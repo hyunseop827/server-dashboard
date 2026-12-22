@@ -36,17 +36,19 @@ type view struct {
 	tab  int
 	logo int // how many logos after that of this system
 
-	session string   // ID of the chosen SSH connection or tmux session
-	ending  *session // asks if this one may end, nil while there is no question
+	session string // ID of the chosen SSH connection or tmux session, "" for none
+	open    bool   // the window about it is open
 
 	order  int    // of the processes
 	filter string // only show processes with these words
 	typing bool   // letters go into the filter
-	chosen int    // PID of the chosen process, 0 for whatever is at the top
+	chosen int    // PID of the chosen process, 0 for none
 
 	target *status.Process // the process that gets the signal, nil while the signal menu is closed
 	signal int             // the chosen line of the menu
-	sure   bool            // asking one more time
+
+	sure  bool // the open window asks one more time, with the buttons No and Yes
+	right bool // the button on the right is chosen
 
 	message string // what became of the last signal or session
 }
@@ -54,26 +56,33 @@ type view struct {
 // press does what a key stands for.
 func (v *view) press(key string, s status.Status) {
 	v.message = ""
+	if v.typing && steps[key] == 0 {
+		v.pressInFilter(key)
+		return
+	}
+	key = strings.ToLower(key)
 	switch {
-	case v.ending != nil:
-		v.pressInQuestion(key, sessions(s))
+	case v.open:
+		v.pressInSession(key, sessions(s))
 		return
 	case v.target != nil:
 		v.pressInMenu(key)
 		return
-	case v.typing && steps[key] == 0:
-		v.pressInFilter(key)
-		return
 	}
 
-	key = strings.ToLower(key)
 	switch key {
 	case "1", "2", "3":
-		v.tab = int(key[0] - '1')
-	case "right", "tab":
-		v.tab = (v.tab + 1) % len(tabs)
-	case "left":
-		v.tab = (v.tab + len(tabs) - 1) % len(tabs)
+		v.openTab(int(key[0] - '1'))
+	case "tab":
+		v.openTab(v.tab + 1)
+	case "left", "right":
+		if v.session != "" {
+			break // they go between SSH and tmux
+		} else if key == "left" {
+			v.openTab(v.tab - 1)
+		} else {
+			v.openTab(v.tab + 1)
+		}
 	}
 	switch v.tab {
 	case systemTab:
@@ -87,11 +96,56 @@ func (v *view) press(key string, s status.Status) {
 	}
 }
 
+// openTab opens a tab. Nothing is chosen there until an arrow goes down into the list.
+func (v *view) openTab(n int) {
+	v.tab = (n + len(tabs)) % len(tabs)
+	v.session, v.chosen = "", 0
+}
+
+// update lets go of what was chosen when it is gone.
+func (v *view) update(s status.Status) {
+	switch v.tab {
+	case sessionTab:
+		if v.sessionAt(sessions(s)) < 0 {
+			if v.open {
+				v.message = "It has ended"
+			}
+			v.session, v.open = "", false
+		}
+	case processTab:
+		if v.processAt(v.list(s.Processes)) < 0 {
+			v.chosen = 0
+		}
+	}
+}
+
+// move returns the place in a list of n after a step. Above the first one is -1, where nothing is chosen.
+func move(at, step, n int) int {
+	if at > 0 {
+		at = max(0, at+step) // stop at the first one before leaving the list
+	} else {
+		at += step
+	}
+	return max(-1, min(at, n-1))
+}
+
+// pressInButtons is for the two buttons of a window.
+func (v *view) pressInButtons(key string) {
+	switch key {
+	case "left":
+		v.right = false
+	case "right":
+		v.right = true
+	case "tab":
+		v.right = !v.right
+	}
+}
+
 func (v *view) pressInProcesses(key string, list []status.Process) {
-	at := v.position(list)
+	at := v.processAt(list)
 	if step := steps[key]; step != 0 {
 		v.chosen = 0
-		if at = min(at+step, len(list)-1); at > 0 {
+		if at = move(at, step, len(list)); at >= 0 {
 			v.chosen = list[at].PID // follow this process when the order changes
 		}
 	}
@@ -103,7 +157,7 @@ func (v *view) pressInProcesses(key string, list []status.Process) {
 	case "s":
 		v.order = (v.order + 1) % orders
 	case "k":
-		if len(list) > 0 {
+		if at >= 0 {
 			v.target, v.signal, v.sure = &list[at], 0, false
 		}
 	}
@@ -128,20 +182,18 @@ func (v *view) pressInFilter(key string) {
 }
 
 func (v *view) pressInMenu(key string) {
-	key = strings.ToLower(key)
 	switch {
-	case key == "esc" || v.sure && key == "n":
+	case key == "esc" || key == "enter" && v.sure && !v.right:
 		v.target = nil
-	case v.sure && key == "y":
+	case key == "enter" && v.sure:
 		v.message = sendSignal(*v.target, signals[v.signal])
 		v.target = nil
-	case v.sure: // nothing else counts as an answer
-	case key == "up":
-		v.signal = max(0, v.signal-1)
-	case key == "down":
-		v.signal = min(v.signal+1, len(signals)-1)
 	case key == "enter":
-		v.sure = true
+		v.sure, v.right = true, false
+	case v.sure:
+		v.pressInButtons(key)
+	default:
+		v.signal = max(0, min(v.signal+steps[key], len(signals)-1))
 	}
 }
 
@@ -169,9 +221,9 @@ func (v *view) list(all []status.Process) []status.Process {
 	return list
 }
 
-// position tells where the chosen process is in the list. If it is gone, the one at the top is chosen.
-func (v *view) position(list []status.Process) int {
-	return max(0, slices.IndexFunc(list, func(p status.Process) bool { return p.PID == v.chosen }))
+// processAt tells where the chosen process is in the list, -1 for none.
+func (v *view) processAt(list []status.Process) int {
+	return slices.IndexFunc(list, func(p status.Process) bool { return p.PID == v.chosen })
 }
 
 /* From the terminal */

@@ -56,6 +56,8 @@ sudo systemctl daemon-reload
 |---|---|
 | `1` `2` `3` | System, Sessions (SSH and tmux), Processes |
 | `↑` `↓` | choose a logo, a session or a process |
+| `←` `→` | go between SSH and tmux, or between the buttons of a window |
+| `Enter` | show more about the session, or press the button |
 | `k` | end the session, or send a signal to the process. It asks again first |
 | `/` | filter processes by command, account or PID. `Enter` when done, `Esc` to clear |
 | `s` | sort processes by CPU, memory or PID |

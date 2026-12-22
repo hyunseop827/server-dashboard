@@ -206,13 +206,16 @@ func TestFindSSH(t *testing.T) {
 		"700/stat": stat(700, "sshd-session", 100, 700, -1, 0, 0), "700/cmdline": "sshd-session: me [priv]\x00",
 		"701/stat": stat(701, "sshd-session", 700, 701, -1, 0, 5000), "701/cmdline": "sshd-session: me\x00",
 	})
+	if err := os.Symlink("/home/me", filepath.Join(dir, "201/cwd")); err != nil {
+		t.Fatal(err)
+	}
 	var peers []netip.AddrPort
 	for port := range uint16(5) {
 		peers = append(peers, netip.AddrPortFrom(netip.MustParseAddr("192.168.0.5"), 1001+port))
 	}
 	me := owner(dir, 201)
 	want := []SSH{
-		{PID: 200, From: "192.168.0.5", User: me, TTY: "pts/0", Command: "-bash", Waiting: true, Seconds: 90},
+		{PID: 200, From: "192.168.0.5", User: me, TTY: "pts/0", Command: "-bash", Waiting: true, Seconds: 90, Path: "/home/me"},
 		{PID: 300, From: "192.168.0.5", User: me, TTY: "pts/1", Command: "vim notes.md", Seconds: 80},
 		{PID: 400, From: "192.168.0.5", User: me, TTY: "pts/2", Command: "less", Seconds: 70},
 		{PID: 500, From: "192.168.0.5", User: me, Command: "/usr/lib/openssh/sftp-server", Seconds: 60},
@@ -243,6 +246,7 @@ func TestListProcesses(t *testing.T) {
 	usage := make(map[string]float64)
 	for _, p := range listProcesses(dir, before, now, processes, 100) {
 		check(t, "state", p.State, "sleeping")
+		check(t, "parent", p.Parent, processes[p.PID].parent)
 		usage[p.Command] = p.CPU
 	}
 	// In 2 seconds busy used 2 seconds of CPU, and new, which just started, used 1.
@@ -251,17 +255,17 @@ func TestListProcesses(t *testing.T) {
 }
 
 func TestParseTmux(t *testing.T) {
-	out := "agent\t1\t100\t0:claude\tclaude\t✳ Build the tunnel\t/home/me/a b\t200\t$2\n" +
-		"agent\t1\t100\t0:claude\tbash\tserver\t/home/me\t200\t$2\n" + // the name of the computer means that nobody set a title
-		"build\t0\t150\t0:make\tmake\t\t/tmp\t160\t$0\n" +
+	out := "agent\t1\t100\t0:claude\tclaude\t✳ Build the tunnel\t/home/me/a b\t200\t$2\t41\n" +
+		"agent\t1\t100\t0:claude\tbash\tserver\t/home/me\t200\t$2\t41\n" + // the name of the computer means that nobody set a title
+		"build\t0\t150\t0:make\tmake\t\t/tmp\t160\t$0\t43\n" +
 		"a strange line\n"
 	check(t, "tmux", parseTmux(out, "server"), []TmuxSession{
 		{ID: "$2", Name: "agent", Attached: true, Created: 100, Panes: []TmuxPane{
-			{Window: "0:claude", Command: "claude", Title: "✳ Build the tunnel", Path: "/home/me/a b", Active: 200},
-			{Window: "0:claude", Command: "bash", Path: "/home/me", Active: 200},
+			{PID: 41, Window: "0:claude", Command: "claude", Title: "✳ Build the tunnel", Path: "/home/me/a b", Active: 200},
+			{PID: 41, Window: "0:claude", Command: "bash", Path: "/home/me", Active: 200},
 		}},
 		{ID: "$0", Name: "build", Created: 150, Panes: []TmuxPane{
-			{Window: "0:make", Command: "make", Path: "/tmp", Active: 160},
+			{PID: 43, Window: "0:make", Command: "make", Path: "/tmp", Active: 160},
 		}},
 	})
 }

@@ -215,7 +215,7 @@ func (c *canvas) clean(text string) string {
 
 // drawable tells if the font of the Linux console has the letter. It has little more than Latin letters.
 func drawable(r rune) bool {
-	return r < 0x100 || strings.ContainsRune("─│┌┐└┘■█…↑↓", r)
+	return r < 0x100 || strings.ContainsRune("─│┌┐└┘■█…←→↑↓", r)
 }
 
 // runeWidth is the number of cells that a letter takes. Korean, Chinese and emoji take two.

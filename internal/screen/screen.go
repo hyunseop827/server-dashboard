@@ -3,7 +3,7 @@
 //
 //	screen.go  prepares the terminal and draws again when time passes or a key is pressed
 //	keys.go    what each key does
-//	session.go ends SSH connections and tmux sessions
+//	session.go shows more about SSH connections and tmux sessions, and ends them
 //	signal.go  sends signals to processes
 //	draw.go    what to draw and where
 //	logo.go    the logo that turns
@@ -74,6 +74,7 @@ func Run(ctx context.Context, monitor *status.Monitor) error {
 			width, height = terminalSize()
 		}
 		state := monitor.Last()
+		v.update(state)
 		board := draw(v, state, now, width, height, console)
 		if _, err := os.Stdout.WriteString(board.encode(shown)); err != nil {
 			return err

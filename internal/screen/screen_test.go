@@ -69,8 +69,11 @@ func rows(c *canvas) []string {
 	return lines
 }
 
-// Every tab, the question, the filter and the signal menu.
-var screens = [][]string{{"1"}, {"2"}, {"2", "down", "k"}, {"3", "down"}, {"3", "/", "s", "s"}, {"3", "/", "?"}, {"3", "k", "down", "enter"}}
+// Every tab, the window about a session, the filter and the signal menu.
+var screens = [][]string{
+	{"1"}, {"2"}, {"2", "down", "enter"}, {"2", "pagedown", "k", "right"},
+	{"3", "down"}, {"3", "/", "s", "s"}, {"3", "/", "?"}, {"3", "down", "k", "down", "enter"},
+}
 
 // It must not crash in a small window, and no letter may go outside.
 func TestAnySize(t *testing.T) {
@@ -93,7 +96,7 @@ func TestAnySize(t *testing.T) {
 func TestConsoleLetters(t *testing.T) {
 	for i, want := range [][]string{
 		{"i5-10210U", "192.168.0.10", "no cable", "100%", "1h 30m left"},
-		{"SSH 2", "vim ??.md", "port forwarding", "TMUX 1", "attached", "k end"},
+		{"SSH 2", "vim ??.md", "port forwarding", "TMUX 1", "attached", "↓ choose"},
 		{"make ??", "CPU%↓"},
 	} {
 		text := strings.Join(drawText(view{tab: i}, sample(), 120, 33), "\n")
@@ -172,21 +175,24 @@ func TestProcessList(t *testing.T) {
 	for _, c := range []struct {
 		keys   string
 		want   []int // PIDs
-		chosen int   // the row
+		chosen int   // the row, -1 for none
 	}{
-		{"3", []int{2431, 2440, 812, 1}, 0},                    // by CPU, then by memory
-		{"3 s", []int{812, 1, 2431, 2440}, 0},                  // by memory
-		{"3 s s", []int{1, 812, 2431, 2440}, 0},                // by PID
-		{"3 s s s", []int{2431, 2440, 812, 1}, 0},              // by CPU again
-		{"3 down s", []int{812, 1, 2431, 2440}, 3},             // the same process stays chosen
-		{"3 down down up up up", []int{2431, 2440, 812, 1}, 0}, // stops at the ends
-		{"3 pagedown", []int{2431, 2440, 812, 1}, 3},
-		{"3 / S S H", []int{812}, 0},
-		{"3 / 2 4 3", []int{2431}, 0},
-		{"3 / r o SPACE i n", []int{1}, 0}, // both words must be there
-		{"3 / x", nil, 0},
-		{"3 / x backspace c l enter s", []int{2440}, 0}, // after Enter, s is a command again
-		{"3 / x esc", []int{2431, 2440, 812, 1}, 0},
+		{"3", []int{2431, 2440, 812, 1}, -1},             // by CPU, then by memory
+		{"3 s", []int{812, 1, 2431, 2440}, -1},           // by memory
+		{"3 s s", []int{1, 812, 2431, 2440}, -1},         // by PID
+		{"3 s s s", []int{2431, 2440, 812, 1}, -1},       // by CPU again
+		{"3 down down s", []int{812, 1, 2431, 2440}, 3},  // the same process stays chosen
+		{"3 down down up", []int{2431, 2440, 812, 1}, 0}, // up from the first one lets go of it
+		{"3 down down up up up", []int{2431, 2440, 812, 1}, -1},
+		{"3 pagedown down", []int{2431, 2440, 812, 1}, 3},
+		{"3 pagedown pageup", []int{2431, 2440, 812, 1}, 0},
+		{"3 down 1 3", []int{2431, 2440, 812, 1}, -1},
+		{"3 / S S H", []int{812}, -1},
+		{"3 / 2 4 3 down", []int{2431}, 0},
+		{"3 / r o SPACE i n", []int{1}, -1}, // both words must be there
+		{"3 / x down", nil, -1},
+		{"3 / x backspace c l enter s", []int{2440}, -1}, // after Enter, s is a command again
+		{"3 / x esc", []int{2431, 2440, 812, 1}, -1},
 	} {
 		keys := strings.Fields(c.keys)
 		if i := slices.Index(keys, "SPACE"); i >= 0 {
@@ -198,9 +204,15 @@ func TestProcessList(t *testing.T) {
 		for _, p := range list {
 			got = append(got, p.PID)
 		}
-		if !slices.Equal(got, c.want) || v.position(list) != c.chosen {
-			t.Errorf("%s: got %v and row %d, want %v and row %d", c.keys, got, v.position(list), c.want, c.chosen)
+		if !slices.Equal(got, c.want) || v.processAt(list) != c.chosen {
+			t.Errorf("%s: got %v and row %d, want %v and row %d", c.keys, got, v.processAt(list), c.want, c.chosen)
 		}
+	}
+	// When the chosen process ends, no other one may be chosen in its place.
+	v := press(s, "3", "down")
+	s.Processes = s.Processes[:2]
+	if v.update(s); v.chosen != 0 {
+		t.Errorf("%d is chosen", v.chosen)
 	}
 }
 
@@ -212,19 +224,62 @@ func TestChooseSession(t *testing.T) {
 		Tmux:      []status.TmuxSession{{ID: "$0"}, {ID: "$1"}},
 	}
 	for _, c := range []struct{ keys, want string }{
-		{"2", "10"},
-		{"2 up", "10"},
-		{"2 down", "11"},
-		{"2 down down", "$0 0"},
+		{"2", ""},
+		{"2 up", ""},
+		{"2 down", "10"},
+		{"2 down down", "11"},
+		{"2 down down down", "$0 0"},
 		{"2 pagedown down", "$1 0"},
-		{"2 pagedown up up up", "10"},
+		{"2 pagedown pageup", "10"},
+		{"2 down up", ""},
+		{"2 down esc", ""},
+		{"2 down right", "$0 0"},
+		{"2 down down right right", "$1 0"},
+		{"2 down down right left left", "11"},
+		{"2 down tab left", ""}, // it opens another tab and comes back
+		{"2 down 2", ""},
 	} {
-		v := press(s, strings.Fields(c.keys)...)
-		if got := sessions(s)[v.currentSession(sessions(s))].id; got != c.want {
-			t.Errorf("%s: chose %q, want %q", c.keys, got, c.want)
+		if v := press(s, strings.Fields(c.keys)...); v.session != c.want || v.tab != sessionTab {
+			t.Errorf("%s: chose %q on tab %d, want %q", c.keys, v.session, v.tab+1, c.want)
 		}
 	}
-	press(status.Status{}, "2", "down", "k", "y") // nothing is there
+	if v := press(s, "2", "right"); v.tab != processTab {
+		t.Errorf("tab %d is open", v.tab+1)
+	}
+	s.Tmux = nil
+	if v := press(s, "2", "down", "right"); v.session != "10" || v.tab != sessionTab {
+		t.Errorf("without tmux it went to %q on tab %d", v.session, v.tab+1)
+	}
+	press(status.Status{}, "2", "down", "k", "right", "enter") // nothing is there
+}
+
+func TestAboutSession(t *testing.T) {
+	now := time.Date(2026, 12, 22, 13, 0, 0, 0, time.Local)
+	s := status.Status{
+		Time: now,
+		SSH:  []status.SSH{{PID: 20, From: "192.168.0.8", User: "me", TTY: "pts/0", Seconds: 3600, Path: "/home/me"}, {PID: 30, From: "192.168.0.9"}},
+		Tmux: []status.TmuxSession{{Name: "agent", Created: now.Unix() - 60, Panes: []status.TmuxPane{{PID: 40, Window: "0:make", Path: "/tmp"}, {PID: 50, Window: "1:bash", Path: "/"}}}},
+		Processes: []status.Process{
+			{PID: 20, Command: "sshd-session: me@pts/0"}, {PID: 22, Parent: 21, Command: "vim notes.md"}, {PID: 21, Parent: 20, Command: "-bash"},
+			{PID: 30, Command: "sshd-session: me"}, {PID: 40, Command: "-bash"}, {PID: 41, Parent: 40, Command: "/usr/bin/make all"}, {PID: 50, Command: "-bash"},
+		},
+	}
+	want := [][]fact{
+		{{"Account", "me"}, {"Since", "2026-12-22 12:00, 1h 0m ago"}, {"Terminal", "pts/0"}, {"Folder", "/home/me"}, {"Programs", "sshd-session: me@pts/0"}, {"", "  bash"}, {"", "    vim notes.md"}},
+		{{"Since", "2026-12-22 13:00, 0s ago"}, {"Programs", "sshd-session: me"}},
+		{{"State", "detached, it runs but nobody has it open"}, {"Since", "2026-12-22 12:59, 1m ago"}, {"0:make", "/tmp"}, {"", "bash"}, {"", "  make all"}, {"1:bash", "/"}, {"", "bash"}},
+	}
+	for i, session := range sessions(s) {
+		if !slices.Equal(session.facts, want[i]) {
+			t.Errorf("%s\ngot  %q\nwant %q", session.title, session.facts, want[i])
+		}
+	}
+	text := strings.Join(drawText(press(s, "2", "down", "enter"), s, 120, 33), "\n")
+	for _, want := range []string{"┌─ SSH FROM 192.168.0.8 ─", "│ Folder    /home/me  ", "│               vim notes.md  ", "  Close      End  "} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%q is not on the screen\n%s", want, text)
+		}
+	}
 }
 
 // Ends a real program, as if it were sshd, and a real tmux session. This test starts both.
@@ -261,28 +316,34 @@ func TestEndSession(t *testing.T) {
 	if names != "one three two" {
 		t.Fatalf("the tmux sessions are %q", names)
 	}
-	for _, keys := range []string{"2 k", "2 k n y", "2 k esc y", "2 k enter", "2 y"} {
+	for _, keys := range []string{
+		"2 k right enter", "2 down k enter", "2 down k right left enter", "2 down k tab tab enter", "2 down k right esc enter",
+		"2 down enter enter", "2 down enter right enter enter", "2 down enter right enter", "2 down enter right k enter", "2 down k y",
+	} {
 		if v := press(s, strings.Fields(keys)...); v.message != "" {
 			t.Errorf("%s must not end anything: %s", keys, v.message)
 		}
 	}
-	if v := press(s, "2", "down", "down", "k", "y"); v.message != "Ended tmux session three" {
+	if v := press(s, "2", "down", "down", "down", "enter", "right", "enter", "right", "enter"); v.message != "Ended tmux session three" {
 		t.Error(v.message)
 	}
 	if _, names := read(); names != "one two" {
 		t.Errorf("then the tmux sessions are %q", names)
 	}
-	if v := press(s, "2", "k", "y"); !strings.HasPrefix(v.message, "Sent TERM to ") {
+	if v := press(s, "2", "down", "K", "right", "enter"); !strings.HasPrefix(v.message, "Sent TERM to ") {
 		t.Error(v.message)
 	}
 	if err := program.Wait(); err == nil || err.Error() != "signal: terminated" {
 		t.Errorf("the program ended with: %v", err)
 	}
 
-	// When it ends while the question is open, nothing else may be ended.
-	v := press(s, "2", "pagedown", "k")
+	// When it ends while the window is open, the window closes and nothing else is chosen.
+	v := press(s, "2", "pagedown", "k", "right")
 	s.Tmux = s.Tmux[:1]
-	if v.press("y", s); v.message != "It has already ended: tmux session two" {
+	if v.update(s); v.message != "It has ended" || v.open || v.session != "" {
+		t.Errorf("%+v", v)
+	}
+	if v.press("enter", s); v.message != "" {
 		t.Error(v.message)
 	}
 }
@@ -307,34 +368,34 @@ func TestSignals(t *testing.T) {
 	}
 	target := find()
 	send := func(keys ...string) string {
-		v := press(status.Status{Processes: []status.Process{target}}, append([]string{"3", "k"}, keys...)...)
+		v := press(status.Status{Processes: []status.Process{target}}, append([]string{"3", "down", "k"}, keys...)...)
 		return v.message
 	}
 
-	for _, keys := range [][]string{{"enter"}, {"y"}, {"enter", "n"}, {"enter", "enter"}, {"enter", "esc", "y"}} {
+	for _, keys := range [][]string{{"right", "enter"}, {"enter", "enter"}, {"enter", "right", "left", "enter"}, {"enter", "right", "esc", "enter"}, {"enter", "y"}} {
 		if message := send(keys...); message != "" {
 			t.Errorf("%q must not send anything: %s", keys, message)
 		}
 	}
-	if got, want := send("down", "down", "down", "down", "enter", "y"), "Sent STOP to "; !strings.HasPrefix(got, want) {
+	if got, want := send("down", "down", "down", "down", "enter", "right", "enter"), "Sent STOP to "; !strings.HasPrefix(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	time.Sleep(50 * time.Millisecond)
 	if state := find().State; state != "paused" {
 		t.Errorf("after STOP it is %s", state)
 	}
-	send("down", "enter", "y") // KILL
+	send("down", "enter", "right", "enter") // KILL
 	if err := program.Wait(); err == nil || err.Error() != "signal: killed" {
 		t.Errorf("after KILL it ended with: %v", err)
 	}
-	if got, want := send("enter", "y"), "It has already ended: TERM to "; !strings.HasPrefix(got, want) {
+	if got, want := send("enter", "right", "enter"), "It has already ended: TERM to "; !strings.HasPrefix(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 
 	// The number of an ended process can go to a new one, which must not get the signal.
 	// Here the PID is the one of this test, and the start time is the one of sleep.
 	target.PID = os.Getpid()
-	if got, want := send("down", "enter", "y"), "It has already ended: KILL to "; !strings.HasPrefix(got, want) {
+	if got, want := send("down", "enter", "right", "enter"), "It has already ended: KILL to "; !strings.HasPrefix(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }

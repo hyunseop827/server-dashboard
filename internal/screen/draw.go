@@ -22,15 +22,11 @@ func draw(v view, s status.Status, now time.Time, width, height int, console boo
 	case systemTab:
 		drawSystem(rest, v, s, now)
 	case sessionTab:
-		chosen := ""
-		if list := sessions(s); len(list) > 0 {
-			chosen = list[v.currentSession(list)].id
-		}
 		left, right := rest.left(rest.width / 2)
-		drawSSH(left, s.SSH, chosen)
-		drawTmux(right, s.Tmux, chosen, now)
-		if v.ending != nil {
-			drawQuestion(rest, v.ending.name)
+		drawSSH(left, s.SSH, v.session)
+		drawTmux(right, s.Tmux, v.session, now)
+		if list := sessions(s); v.open && v.sessionAt(list) >= 0 {
+			drawSession(rest, v, list[v.sessionAt(list)])
 		}
 	case processTab:
 		drawProcesses(rest, v, s.Processes)
@@ -88,16 +84,19 @@ func drawTabs(a area, v view) {
 		x = a.put(x, 0, color, fmt.Sprintf(" %d %s ", i+1, name)) + 1
 	}
 	_, rest := a.left(x)
-	switch v.tab {
-	case systemTab:
+	switch {
+	case v.open || v.target != nil: // the window says what to press
+	case v.tab == systemTab:
 		rest.right(0, soft, "↑↓ logo ")
-	case sessionTab:
-		if v.message != "" {
-			rest.right(0, white, v.message+" ")
-		} else {
-			rest.right(0, soft, "↑↓ choose   k end ")
-		}
-	case processTab:
+	case v.tab == sessionTab && v.message != "":
+		rest.right(0, white, v.message+" ")
+	case v.tab == sessionTab && v.session == "":
+		rest.right(0, soft, "↓ choose ")
+	case v.tab == sessionTab:
+		rest.right(0, soft, "←→↑↓ choose   Enter info   k end ")
+	case v.chosen == 0:
+		rest.right(0, soft, "↓ choose   / filter   s sort ")
+	default:
 		rest.right(0, soft, "↑↓ choose   k signal   / filter   s sort ")
 	}
 }
@@ -321,18 +320,43 @@ func drawTmux(a area, sessions []status.TmuxSession, chosen string, now time.Tim
 	drawRows(a.box(fmt.Sprintf("TMUX %d", len(sessions)), ""), rows, "no sessions")
 }
 
-func drawQuestion(a area, name string) {
-	in := a.window(66, 6).box("END A SESSION", "")
-	in.put(0, 0, white, name)
-	in.put(0, 1, soft, "The programs in it end too.")
-	in.put(0, 3, orange, "End it?   y yes   n no")
+func drawSession(a area, v view, s session) {
+	const nameWidth = 10
+	in := a.window(80, max(14, len(s.facts)+4)).box(s.title, "")
+	lines, _ := in.top(in.height - 2)
+	for y, f := range s.facts {
+		if y == lines.height-1 && len(s.facts) > lines.height {
+			lines.put(0, y, soft, "…")
+			break
+		}
+		lines.put(0, y, soft, cut(f.name, nameWidth-1))
+		lines.put(nameWidth, y, white, f.value)
+	}
+	if v.sure {
+		drawButtons(in, v, orange, "End it? The programs in it end too.", "No", "Yes")
+	} else {
+		drawButtons(in, v, soft, "←→ choose   Enter press   Esc close", "Close", "End")
+	}
+}
+
+// drawButtons draws two buttons at the end of the last row, and text before them.
+func drawButtons(a area, v view, color color, text, left, right string) {
+	left, right = "  "+left+"  ", "  "+right+"  "
+	_, line := a.top(a.height - 1)
+	line, buttons := line.left(line.width - width(left) - width(right) - 2)
+	line.put(0, 0, color, text)
+	first, second := blue+filled, soft+filled
+	if v.right {
+		first, second = second, first
+	}
+	buttons.put(buttons.put(0, 0, first, left)+2, 0, second, right)
 }
 
 /* Tab 3: processes */
 
 func drawProcesses(a area, v view, all []status.Process) {
 	list := v.list(all)
-	at := v.position(list)
+	at := v.processAt(list)
 	rows := max(0, a.height-4) // without the border, the filter and the titles
 	first := max(0, min(at-rows/2, len(list)-rows))
 	last := min(first+rows, len(list))
@@ -359,7 +383,7 @@ func drawProcesses(a area, v view, all []status.Process) {
 		in.put(0, 2+i, white, fmt.Sprintf(format, fmt.Sprint(p.PID), cut(p.User, 10), p.State, fmt.Sprintf("%.1f", p.CPU),
 			bytes(p.Memory), duration(time.Duration(p.Seconds)*time.Second), shortCommand(p.Command)))
 	}
-	if len(list) > 0 {
+	if at >= 0 {
 		in.mark(2+at-first, blue)
 	}
 }
@@ -389,7 +413,7 @@ func drawMenu(a area, v view) {
 	}
 	in.mark(2+v.signal, blue)
 	if v.sure {
-		in.put(0, in.height-1, orange, fmt.Sprintf("Send %s to %d?   y yes   n no", chosen.name, p.PID))
+		drawButtons(in, v, orange, fmt.Sprintf("Send %s to %d?", chosen.name, p.PID), "No", "Yes")
 	} else {
 		in.put(0, in.height-1, soft, "↑↓ choose   Enter send   Esc close")
 	}

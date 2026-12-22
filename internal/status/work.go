@@ -112,6 +112,7 @@ type Process struct {
 	Memory  uint64  `json:"memory"`
 	Seconds float64 `json:"seconds"` // seconds since it started
 	Command string  `json:"command"`
+	Parent  int     `json:"-"` // PID of the process that started it
 
 	started uint64
 }
@@ -149,6 +150,7 @@ func listProcesses(proc string, before, now counters, processes map[int]process,
 			Memory:  p.memory,
 			Seconds: p.age(uptime),
 			Command: command,
+			Parent:  p.parent,
 			started: p.started,
 		})
 	}
@@ -191,6 +193,7 @@ type TmuxSession struct {
 
 // TmuxPane is one part of the screen inside a session.
 type TmuxPane struct {
+	PID     int    `json:"-"`       // the shell or program that it was opened with
 	Window  string `json:"window"`  // "0:bash"
 	Command string `json:"command"` // program running now
 	Title   string `json:"title"`   // title set by the program. Claude Code writes what it is doing here
@@ -201,7 +204,7 @@ type TmuxPane struct {
 var tmuxFormat = strings.Join([]string{
 	"#{session_name}", "#{session_attached}", "#{session_created}",
 	"#{window_index}:#{window_name}", "#{pane_current_command}", "#{pane_title}",
-	"#{pane_current_path}", "#{window_activity}", "#{session_id}",
+	"#{pane_current_path}", "#{window_activity}", "#{session_id}", "#{pane_pid}",
 }, "\t")
 
 // readTmux asks tmux which screens are open. It is empty without tmux or without a session.
@@ -221,7 +224,7 @@ func parseTmux(out, host string) []TmuxSession {
 	sessions := []TmuxSession{}
 	for line := range strings.Lines(out) {
 		f := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
-		if len(f) != 9 {
+		if len(f) != 10 {
 			continue
 		}
 		if n := len(sessions); n == 0 || sessions[n-1].Name != f[0] {
@@ -233,8 +236,9 @@ func parseTmux(out, host string) []TmuxSession {
 			title = ""
 		}
 		active, _ := strconv.ParseInt(f[7], 10, 64)
+		pid, _ := strconv.Atoi(f[9])
 		last := &sessions[len(sessions)-1]
-		last.Panes = append(last.Panes, TmuxPane{Window: f[3], Command: f[4], Title: title, Path: f[6], Active: active})
+		last.Panes = append(last.Panes, TmuxPane{PID: pid, Window: f[3], Command: f[4], Title: title, Path: f[6], Active: active})
 	}
 	return sessions
 }
