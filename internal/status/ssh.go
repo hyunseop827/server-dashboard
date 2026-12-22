@@ -11,6 +11,7 @@ import (
 
 // SSH is one SSH connection that is open now.
 type SSH struct {
+	PID     int     `json:"-"`       // process of sshd that keeps the connection open, 0 if unknown
 	From    string  `json:"from"`    // IP of the device that connected
 	User    string  `json:"user"`    // account, "" if unknown
 	TTY     string  `json:"tty"`     // name of the terminal, "" for connections without a screen such as scp
@@ -60,12 +61,24 @@ func findSSH(proc string, peers []netip.AddrPort, processes map[int]process, upt
 	list := []SSH{}
 	rest := slices.Clone(peers) // connections without a program so far
 	var hidden []SSH            // programs without a connection so far
+	parents := map[int]bool{}
 	for _, p := range processes {
-		if !isSSHD(processes[p.parent]) || isSSHD(p) {
+		parents[p.parent] = true
+	}
+	for _, p := range processes {
+		if !isSSHD(processes[p.parent]) {
 			continue
 		}
-		c := SSH{User: owner(proc, p.pid), Command: commandLine(proc, frontOf(p, processes)), Seconds: p.age(uptime)}
+		c := SSH{PID: p.parent, User: owner(proc, p.pid), Command: commandLine(proc, frontOf(p, processes)), Seconds: p.age(uptime)}
 		c.Waiting = strings.HasPrefix(c.Command, "-") // a login shell starts with -, like "-bash"
+		if isSSHD(p) {
+			// ssh -N starts no program, so there is only sshd itself. While someone is logging in it says
+			// something like "sshd-session: me [priv]".
+			if !parents[p.pid] && !strings.HasSuffix(c.Command, "]") {
+				hidden = append(hidden, SSH{PID: p.pid, User: c.User, Seconds: c.Seconds})
+			}
+			continue
+		}
 
 		env := readEnv(proc, p.pid)
 		c.TTY = strings.TrimPrefix(env["SSH_TTY"], "/dev/")
@@ -80,8 +93,8 @@ func findSSH(proc string, peers []netip.AddrPort, processes map[int]process, upt
 		}
 	}
 
-	// sftp-server, which handles scp and SFTP, hides its variables. Programs of other accounts cannot
-	// be read either. They get the connections that are left, if those all come from one device.
+	// sftp-server, which handles scp and SFTP, hides its variables. Those of sshd and of other accounts
+	// cannot be read either. They get the connections that are left, if those all come from one device.
 	sameDevice := !slices.ContainsFunc(rest, func(r netip.AddrPort) bool { return r.Addr() != rest[0].Addr() })
 	for i, peer := range rest {
 		var c SSH

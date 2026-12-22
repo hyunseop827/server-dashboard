@@ -22,9 +22,16 @@ func draw(v view, s status.Status, now time.Time, width, height int, console boo
 	case systemTab:
 		drawSystem(rest, v, s, now)
 	case sessionTab:
+		chosen := ""
+		if list := sessions(s); len(list) > 0 {
+			chosen = list[v.currentSession(list)].id
+		}
 		left, right := rest.left(rest.width / 2)
-		drawSSH(left, s.SSH)
-		drawTmux(right, s.Tmux, now)
+		drawSSH(left, s.SSH, chosen)
+		drawTmux(right, s.Tmux, chosen, now)
+		if v.ending != nil {
+			drawQuestion(rest, v.ending.name)
+		}
 	case processTab:
 		drawProcesses(rest, v, s.Processes)
 		if v.target != nil {
@@ -84,6 +91,12 @@ func drawTabs(a area, v view) {
 	switch v.tab {
 	case systemTab:
 		rest.right(0, soft, "↑↓ logo ")
+	case sessionTab:
+		if v.message != "" {
+			rest.right(0, white, v.message+" ")
+		} else {
+			rest.right(0, soft, "↑↓ choose   k end ")
+		}
 	case processTab:
 		rest.right(0, soft, "↑↓ choose   k signal   / filter   s sort ")
 	}
@@ -234,12 +247,16 @@ func modelName(model string) string {
 type row struct {
 	color       color
 	left, right string
+	chosen      bool
 }
 
 func drawRows(a area, rows []row, empty string) {
 	if len(rows) == 0 {
 		a.put(0, 0, soft, empty)
 	}
+	// If there is no room for the chosen one, leave out what is at the top.
+	at := slices.IndexFunc(rows, func(row row) bool { return row.chosen })
+	rows = rows[max(0, min(at, at-a.height+4)):]
 	for y, row := range rows {
 		if y == a.height-1 && len(rows) > a.height {
 			a.put(0, y, soft, "…")
@@ -248,10 +265,13 @@ func drawRows(a area, rows []row, empty string) {
 		a.right(y, soft, row.right)
 		left, _ := a.left(a.width - width(row.right) - 2)
 		left.put(0, y, row.color, row.left)
+		if row.chosen {
+			a.mark(y, blue)
+		}
 	}
 }
 
-func drawSSH(a area, connections []status.SSH) {
+func drawSSH(a area, connections []status.SSH, chosen string) {
 	var rows []row
 	for i, c := range connections {
 		if i > 0 {
@@ -261,18 +281,23 @@ func drawSSH(a area, connections []status.SSH) {
 		if c.Seconds > 0 {
 			since = "for " + duration(time.Duration(c.Seconds)*time.Second)
 		}
-		doing := "port forwarding"
-		if c.Waiting {
-			doing = "idle"
-		} else if c.Command != "" {
-			doing = shortCommand(c.Command)
-		}
-		rows = append(rows, row{white, c.From, since}, row{soft, "  " + doing, ""})
+		rows = append(rows, row{white, c.From, since, sshID(c) == chosen}, row{soft, "  " + doing(c), "", false})
 	}
 	drawRows(a.box(fmt.Sprintf("SSH %d", len(connections)), ""), rows, "nobody is connected")
 }
 
-func drawTmux(a area, sessions []status.TmuxSession, now time.Time) {
+// doing tells what a connection is used for now.
+func doing(c status.SSH) string {
+	switch {
+	case c.Waiting:
+		return "waiting for a command"
+	case c.Command == "":
+		return "port forwarding"
+	}
+	return shortCommand(c.Command)
+}
+
+func drawTmux(a area, sessions []status.TmuxSession, chosen string, now time.Time) {
 	var rows []row
 	for i, session := range sessions {
 		if i > 0 {
@@ -282,18 +307,25 @@ func drawTmux(a area, sessions []status.TmuxSession, now time.Time) {
 		if session.Attached {
 			state = "attached"
 		}
-		rows = append(rows, row{white, session.Name, state})
+		rows = append(rows, row{white, session.Name, state, tmuxID(session) == chosen})
 		for _, pane := range session.Panes {
 			running := pane.Command
 			// Leave out titles with letters that the console cannot show. They would only be a row of ?.
 			if pane.Title != "" && !(a.console && strings.ContainsFunc(pane.Title, func(r rune) bool { return !drawable(r) })) {
 				running += ": " + pane.Title
 			}
-			quiet := max(0, now.Sub(time.Unix(pane.Active, 0)))
-			rows = append(rows, row{soft, "  " + running, "quiet " + duration(quiet)})
+			changed := max(0, now.Sub(time.Unix(pane.Active, 0)))
+			rows = append(rows, row{soft, "  " + running, "changed " + duration(changed) + " ago", false})
 		}
 	}
 	drawRows(a.box(fmt.Sprintf("TMUX %d", len(sessions)), ""), rows, "no sessions")
+}
+
+func drawQuestion(a area, name string) {
+	in := a.window(66, 6).box("END A SESSION", "")
+	in.put(0, 0, white, name)
+	in.put(0, 1, soft, "The programs in it end too.")
+	in.put(0, 3, orange, "End it?   y yes   n no")
 }
 
 /* Tab 3: processes */

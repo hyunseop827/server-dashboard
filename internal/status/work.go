@@ -182,6 +182,7 @@ func owner(proc string, pid int) string {
 
 // TmuxSession is one tmux session. It keeps running when SSH disconnects.
 type TmuxSession struct {
+	ID       string     `json:"-"` // "$3". It stays the same when the session gets another name
 	Name     string     `json:"name"`
 	Attached bool       `json:"attached"` // someone is looking at it now
 	Created  int64      `json:"created"`  // Unix time (seconds)
@@ -200,7 +201,7 @@ type TmuxPane struct {
 var tmuxFormat = strings.Join([]string{
 	"#{session_name}", "#{session_attached}", "#{session_created}",
 	"#{window_index}:#{window_name}", "#{pane_current_command}", "#{pane_title}",
-	"#{pane_current_path}", "#{window_activity}",
+	"#{pane_current_path}", "#{window_activity}", "#{session_id}",
 }, "\t")
 
 // readTmux asks tmux which screens are open. It is empty without tmux or without a session.
@@ -220,12 +221,12 @@ func parseTmux(out, host string) []TmuxSession {
 	sessions := []TmuxSession{}
 	for line := range strings.Lines(out) {
 		f := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
-		if len(f) != 8 {
+		if len(f) != 9 {
 			continue
 		}
 		if n := len(sessions); n == 0 || sessions[n-1].Name != f[0] {
 			created, _ := strconv.ParseInt(f[2], 10, 64)
-			sessions = append(sessions, TmuxSession{Name: f[0], Attached: f[1] != "0", Created: created})
+			sessions = append(sessions, TmuxSession{ID: f[8], Name: f[0], Attached: f[1] != "0", Created: created})
 		}
 		title := f[5]
 		if title == host { // the default when nobody set one

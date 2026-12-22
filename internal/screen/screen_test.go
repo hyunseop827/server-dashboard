@@ -29,7 +29,7 @@ func sample() status.Status {
 			{Name: "wlo1", Kind: "wifi", Up: true, IPs: []string{"192.168.0.10"}, Gateway: "192.168.0.1", Signal: -52},
 			{Name: "enp3s0", Kind: "lan"},
 		},
-		SSH: []status.SSH{{From: "192.168.0.8", Command: "/usr/bin/vim " + korean + ".md"}, {From: "192.168.0.8"}},
+		SSH: []status.SSH{{PID: 812, From: "192.168.0.8", Command: "/usr/bin/vim " + korean + ".md"}, {From: "192.168.0.8"}},
 		Tmux: []status.TmuxSession{{Name: "agent", Attached: true, Panes: []status.TmuxPane{
 			{Command: "claude", Title: "✳ Build the tunnel"}, {Command: "bash"},
 		}}},
@@ -46,7 +46,7 @@ func sample() status.Status {
 func press(s status.Status, keys ...string) view {
 	var v view
 	for _, key := range keys {
-		v.press(key, s.Processes)
+		v.press(key, s)
 	}
 	return v
 }
@@ -69,8 +69,8 @@ func rows(c *canvas) []string {
 	return lines
 }
 
-// Every tab, the filter and the signal menu.
-var screens = [][]string{{"1"}, {"2"}, {"3", "down"}, {"3", "/", "s", "s"}, {"3", "/", "?"}, {"3", "k", "down", "enter"}}
+// Every tab, the question, the filter and the signal menu.
+var screens = [][]string{{"1"}, {"2"}, {"2", "down", "k"}, {"3", "down"}, {"3", "/", "s", "s"}, {"3", "/", "?"}, {"3", "k", "down", "enter"}}
 
 // It must not crash in a small window, and no letter may go outside.
 func TestAnySize(t *testing.T) {
@@ -93,7 +93,7 @@ func TestAnySize(t *testing.T) {
 func TestConsoleLetters(t *testing.T) {
 	for i, want := range [][]string{
 		{"i5-10210U", "192.168.0.10", "no cable", "100%", "1h 30m left"},
-		{"SSH 2", "vim ??.md", "port forwarding", "TMUX 1", "attached"},
+		{"SSH 2", "vim ??.md", "port forwarding", "TMUX 1", "attached", "k end"},
 		{"make ??", "CPU%↓"},
 	} {
 		text := strings.Join(drawText(view{tab: i}, sample(), 120, 33), "\n")
@@ -201,6 +201,89 @@ func TestProcessList(t *testing.T) {
 		if !slices.Equal(got, c.want) || v.position(list) != c.chosen {
 			t.Errorf("%s: got %v and row %d, want %v and row %d", c.keys, got, v.position(list), c.want, c.chosen)
 		}
+	}
+}
+
+func TestChooseSession(t *testing.T) {
+	s := status.Status{
+		// The first two are programs on the same connection. For the third one it is not known what to end.
+		SSH:       []status.SSH{{PID: 10}, {PID: 10}, {From: "192.168.0.8"}, {PID: 11}},
+		Processes: []status.Process{{PID: 1}, {PID: 10}, {PID: 11}},
+		Tmux:      []status.TmuxSession{{ID: "$0"}, {ID: "$1"}},
+	}
+	for _, c := range []struct{ keys, want string }{
+		{"2", "10"},
+		{"2 up", "10"},
+		{"2 down", "11"},
+		{"2 down down", "$0 0"},
+		{"2 pagedown down", "$1 0"},
+		{"2 pagedown up up up", "10"},
+	} {
+		v := press(s, strings.Fields(c.keys)...)
+		if got := sessions(s)[v.currentSession(sessions(s))].id; got != c.want {
+			t.Errorf("%s: chose %q, want %q", c.keys, got, c.want)
+		}
+	}
+	press(status.Status{}, "2", "down", "k", "y") // nothing is there
+}
+
+// Ends a real program, as if it were sshd, and a real tmux session. This test starts both.
+func TestEndSession(t *testing.T) {
+	if _, err := exec.LookPath("tmux"); err != nil || runtime.GOOS != "linux" {
+		t.Skip("needs /proc and tmux")
+	}
+	program := exec.Command("sleep", "60")
+	if err := program.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer program.Process.Kill()
+
+	// Another folder means another tmux, so this cannot reach the sessions of the person who runs the test.
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", t.TempDir())
+	defer exec.Command("tmux", "kill-server").Run()
+	for _, name := range []string{"one", "two", "three"} {
+		if out, err := exec.Command("tmux", "new", "-d", "-s", name, "sleep 60").CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	read := func() (status.Status, string) {
+		s := status.NewMonitor(22).Last()
+		s.SSH = []status.SSH{{PID: program.Process.Pid, From: "192.168.0.8"}}
+		var names []string
+		for _, session := range s.Tmux {
+			names = append(names, session.Name)
+		}
+		return s, strings.Join(names, " ")
+	}
+
+	s, names := read()
+	if names != "one three two" {
+		t.Fatalf("the tmux sessions are %q", names)
+	}
+	for _, keys := range []string{"2 k", "2 k n y", "2 k esc y", "2 k enter", "2 y"} {
+		if v := press(s, strings.Fields(keys)...); v.message != "" {
+			t.Errorf("%s must not end anything: %s", keys, v.message)
+		}
+	}
+	if v := press(s, "2", "down", "down", "k", "y"); v.message != "Ended tmux session three" {
+		t.Error(v.message)
+	}
+	if _, names := read(); names != "one two" {
+		t.Errorf("then the tmux sessions are %q", names)
+	}
+	if v := press(s, "2", "k", "y"); !strings.HasPrefix(v.message, "Sent TERM to ") {
+		t.Error(v.message)
+	}
+	if err := program.Wait(); err == nil || err.Error() != "signal: terminated" {
+		t.Errorf("the program ended with: %v", err)
+	}
+
+	// When it ends while the question is open, nothing else may be ended.
+	v := press(s, "2", "pagedown", "k")
+	s.Tmux = s.Tmux[:1]
+	if v.press("y", s); v.message != "It has already ended: tmux session two" {
+		t.Error(v.message)
 	}
 }
 

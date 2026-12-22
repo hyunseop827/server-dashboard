@@ -3,6 +3,7 @@
 //
 //	screen.go  prepares the terminal and draws again when time passes or a key is pressed
 //	keys.go    what each key does
+//	session.go ends SSH connections and tmux sessions
 //	signal.go  sends signals to processes
 //	draw.go    what to draw and where
 //	logo.go    the logo that turns
@@ -87,8 +88,8 @@ func Run(ctx context.Context, monitor *status.Monitor) error {
 		case <-ctx.Done():
 			return nil
 		case key := <-keys:
-			v.press(key, state.Processes)
-			if v.message != "" { // a signal was sent
+			v.press(key, state)
+			if v.message != "" { // something may have ended
 				monitor.Refresh()
 			}
 		case <-time.After(every - now.Sub(now.Truncate(every))):

@@ -199,21 +199,24 @@ func TestFindSSH(t *testing.T) {
 		// scp. Its variables cannot be read
 		"500/stat": stat(500, "sshd-session", 100, 500, -1, 0, 0),
 		"501/stat": stat(501, "sftp-server", 500, 501, -1, 0, 4000), "501/cmdline": "/usr/lib/openssh/sftp-server\x00",
-		// someone who is logging in. An sshd started by sshd does not count
-		"600/stat": stat(600, "sshd-session", 100, 600, -1, 0, 0),
-		"601/stat": stat(601, "sshd-auth", 600, 601, -1, 0, 0),
+		// someone who is logging in. This does not count yet
+		"600/stat": stat(600, "sshd-session", 100, 600, -1, 0, 0), "600/cmdline": "sshd-session: me [priv]\x00",
+		"601/stat": stat(601, "sshd-auth", 600, 601, -1, 0, 0), "601/cmdline": "sshd-auth: me [net]\x00",
+		// port forwarding with ssh -N, which starts no program
+		"700/stat": stat(700, "sshd-session", 100, 700, -1, 0, 0), "700/cmdline": "sshd-session: me [priv]\x00",
+		"701/stat": stat(701, "sshd-session", 700, 701, -1, 0, 5000), "701/cmdline": "sshd-session: me\x00",
 	})
 	var peers []netip.AddrPort
-	for port := range uint16(5) { // the last one, 1005, only forwards a port
+	for port := range uint16(5) {
 		peers = append(peers, netip.AddrPortFrom(netip.MustParseAddr("192.168.0.5"), 1001+port))
 	}
 	me := owner(dir, 201)
 	want := []SSH{
-		{From: "192.168.0.5", User: me, TTY: "pts/0", Command: "-bash", Waiting: true, Seconds: 90},
-		{From: "192.168.0.5", User: me, TTY: "pts/1", Command: "vim notes.md", Seconds: 80},
-		{From: "192.168.0.5", User: me, TTY: "pts/2", Command: "less", Seconds: 70},
-		{From: "192.168.0.5", User: me, Command: "/usr/lib/openssh/sftp-server", Seconds: 60},
-		{From: "192.168.0.5"},
+		{PID: 200, From: "192.168.0.5", User: me, TTY: "pts/0", Command: "-bash", Waiting: true, Seconds: 90},
+		{PID: 300, From: "192.168.0.5", User: me, TTY: "pts/1", Command: "vim notes.md", Seconds: 80},
+		{PID: 400, From: "192.168.0.5", User: me, TTY: "pts/2", Command: "less", Seconds: 70},
+		{PID: 500, From: "192.168.0.5", User: me, Command: "/usr/lib/openssh/sftp-server", Seconds: 60},
+		{PID: 701, From: "192.168.0.5", User: me, Seconds: 50},
 	}
 	check(t, "one device", findSSH(dir, peers, readProcesses(dir), 100), want)
 
@@ -248,16 +251,16 @@ func TestListProcesses(t *testing.T) {
 }
 
 func TestParseTmux(t *testing.T) {
-	out := "agent\t1\t100\t0:claude\tclaude\t✳ Build the tunnel\t/home/me/a b\t200\n" +
-		"agent\t1\t100\t0:claude\tbash\tserver\t/home/me\t200\n" + // the name of the computer means that nobody set a title
-		"build\t0\t150\t0:make\tmake\t\t/tmp\t160\n" +
+	out := "agent\t1\t100\t0:claude\tclaude\t✳ Build the tunnel\t/home/me/a b\t200\t$2\n" +
+		"agent\t1\t100\t0:claude\tbash\tserver\t/home/me\t200\t$2\n" + // the name of the computer means that nobody set a title
+		"build\t0\t150\t0:make\tmake\t\t/tmp\t160\t$0\n" +
 		"a strange line\n"
 	check(t, "tmux", parseTmux(out, "server"), []TmuxSession{
-		{Name: "agent", Attached: true, Created: 100, Panes: []TmuxPane{
+		{ID: "$2", Name: "agent", Attached: true, Created: 100, Panes: []TmuxPane{
 			{Window: "0:claude", Command: "claude", Title: "✳ Build the tunnel", Path: "/home/me/a b", Active: 200},
 			{Window: "0:claude", Command: "bash", Path: "/home/me", Active: 200},
 		}},
-		{Name: "build", Created: 150, Panes: []TmuxPane{
+		{ID: "$0", Name: "build", Created: 150, Panes: []TmuxPane{
 			{Window: "0:make", Command: "make", Path: "/tmp", Active: 160},
 		}},
 	})

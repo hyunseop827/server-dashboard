@@ -2,7 +2,7 @@
 
 Shows the state of the home server in two places.
 
-- **Laptop screen**: appears instead of the login prompt when the laptop starts. The keyboard changes tabs, filters processes and sends signals to them.
+- **Laptop screen**: appears instead of the login prompt when the laptop starts. The keyboard changes tabs, ends SSH connections and tmux sessions, filters processes and sends signals to them.
 - **Browser on the Mac**: over SSH. It only shows things.
 
 How to install, update and use it is in the [README](../README.md).
@@ -28,12 +28,12 @@ The text is in English because the Linux console has no Korean letters. Korean i
                           └───────▶ browser on the Mac
 ```
 
-It reads the state every 2 seconds, and right after a signal was sent. The laptop screen is drawn again every second, or 15 times a second while the logo turns, and the browser asks every 2 seconds. The last 10 minutes are kept in memory for the graphs. Nothing is saved to a file, so they are gone when it stops.
+It reads the state every 2 seconds, and right after something was ended. The laptop screen is drawn again every second, or 15 times a second while the logo turns, and the browser asks every 2 seconds. The last 10 minutes are kept in memory for the graphs. Nothing is saved to a file, so they are gone when it stops.
 
 | Code | What it does |
 |---|---|
 | `internal/status/` | Reads the state, finds errors |
-| `internal/screen/` | Draws on the laptop screen, reads its keyboard, sends signals |
+| `internal/screen/` | Draws on the laptop screen, reads its keyboard, ends sessions and sends signals |
 | `cmd/dashboard/main.go` | Starts everything, web server |
 | `cmd/dashboard/web/` | The web page (HTML, CSS, JavaScript). It is built into the program |
 | `systemd/dashboard.service` | Starts it at boot |
@@ -60,6 +60,7 @@ Linux shows its state as files. The commands on the right show the same values t
 - **There is one CPU bar for each thread.** The i5-10210U has 4 cores with 2 threads each, so there are 8, like in `htop`.
 - **For a process, 100% CPU is one full thread.** With several threads it can go over 100%, like in `htop`.
 - **Memory uses `MemAvailable`, not `MemFree`.** Linux keeps files in spare memory and empties it when needed.
+- **An SSH connection that waits for a command runs nothing now.** Only the shell is open.
 - **An SSH connection without a screen runs no program.** It only forwards a port (`ssh -N`), or someone is logging in.
 
 ## Decisions
@@ -74,7 +75,8 @@ Linux shows its state as files. The commands on the right show the same values t
 | Web page only on `127.0.0.1` | It shows every running command, so only people who can log in with SSH should see it |
 | Only answer to `localhost` | Stops other websites from reading it through the browser of the Mac |
 | Run as a normal account | Everything it needs can be read without root. It also means that signals only reach the programs of `hyunseop`, because nobody has to log in to use the keyboard |
-| Signals only from the laptop screen | The web page stays without any way to change the server |
+| Ending things only from the laptop screen | The web page stays without any way to change the server |
+| Closing SSH with TERM to its `sshd` process | bash ignores TERM. `sshd` closes the connection, and then the programs in it end too. This process runs as the account that logged in, so root is not needed |
 | Signal, PID and start time | Linux gives the PID of an ended process to a new one. So before sending, it checks that the start time is the same |
 | Its own code for the logo | `fetch` draws on the same terminal, so the two cannot run on one screen |
 | One file for each logo | The logos are from `fastfetch`, in `internal/screen/logos/`. Only the penguin was drawn bigger, and NixOS got letters that the font of the console has. At first the file with the ID from `/etc/os-release` is used, such as `debian.txt`. `internal/screen/logo.go` says how to add one |
@@ -89,6 +91,7 @@ In a virtual machine that was really booted (Ubuntu 25.10, systemd 257, Go 1.24)
 - It changes to offline without a network, to error when a service fails, and to `(battery)` when the charger is unplugged.
 - `Ctrl+Alt+F2` gives a login prompt.
 - With the real keyboard: tabs, the filter, and signals. A program of `hyunseop` ended, and one of root was refused.
+- One SSH connection ended while the others stayed open. The same with tmux sessions.
 - A new version can be built while it runs, and `restart` switches to it.
 
 With version 1, on a test Linux:
@@ -101,5 +104,4 @@ Temperature, battery and Wi-Fi strength were only tested with fake devices and f
 
 ## Not there yet
 
-- Outside IP: from step 6, `home_agent` will know it.
-- State of the tunnel (direct or relayed, speed): after step 7
+Outside IP, and the state of the tunnel (direct or relayed, speed). The tunnel is a separate project, and only its program will know them.

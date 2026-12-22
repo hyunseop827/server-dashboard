@@ -2,7 +2,7 @@
 
 Shows the state of my home server, an old laptop with Debian 13: CPU, memory, disk, temperature, battery, network, SSH, tmux and processes.
 
-- **On the laptop screen**: appears at boot, without logging in. The keyboard can also filter processes and send signals to them.
+- **On the laptop screen**: appears at boot, without logging in. The keyboard can also end SSH connections, tmux sessions and processes.
 - **In a browser on the Mac**: over SSH.
 
 ## Install
@@ -55,13 +55,13 @@ sudo systemctl daemon-reload
 | Key | What it does |
 |---|---|
 | `1` `2` `3` | System, Sessions (SSH and tmux), Processes |
-| `↑` `↓` | choose a process, or the logo next to the hardware |
-| `k` | send a signal to it. It asks again before it sends anything |
-| `/` | filter by command, account or PID. `Enter` when done, `Esc` to clear |
-| `s` | sort by CPU, memory or PID |
+| `↑` `↓` | choose a logo, a session or a process |
+| `k` | end the session, or send a signal to the process. It asks again first |
+| `/` | filter processes by command, account or PID. `Enter` when done, `Esc` to clear |
+| `s` | sort processes by CPU, memory or PID |
 | `Ctrl+Alt+F2` | login prompt. `Ctrl+Alt+F1` goes back to the dashboard |
 
-Nobody has to log in first, so anyone at the laptop can end the programs of `hyunseop`, but not those of other accounts such as root.
+Nobody has to log in first, so anyone at the laptop can end the sessions and programs of `hyunseop`, but not those of other accounts such as root.
 
 ## View on the Mac
 
@@ -84,7 +84,3 @@ ssh -t hyunseop@192.168.0.10 developer/server-dashboard/bin/dashboard -screen -p
 | see if it is running | `systemctl status dashboard` |
 | read its messages | `sudo journalctl -u dashboard` |
 | turn it off and get the login prompt back | `sudo systemctl disable --now dashboard`, then `sudo systemctl start getty@tty1` |
-
-## Also in this repository
-
-`cmd/home_agent` and `cmd/mac_proxy` are an SSH tunnel that is still being built. It will reach the server from outside the home. See [docs](docs/01-architecture.md).

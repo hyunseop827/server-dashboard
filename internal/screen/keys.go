@@ -28,39 +28,40 @@ const (
 	orders // how many there are
 )
 
+// steps is how far these keys go in a list.
+var steps = map[string]int{"up": -1, "down": 1, "pageup": -10, "pagedown": 10}
+
 // view is what the person chose with the keyboard.
 type view struct {
-	tab    int
-	logo   int    // how many logos after that of this system
+	tab  int
+	logo int // how many logos after that of this system
+
+	session string   // ID of the chosen SSH connection or tmux session
+	ending  *session // asks if this one may end, nil while there is no question
+
 	order  int    // of the processes
 	filter string // only show processes with these words
 	typing bool   // letters go into the filter
 	chosen int    // PID of the chosen process, 0 for whatever is at the top
 
-	target  *status.Process // the process that gets the signal, nil while the signal menu is closed
-	signal  int             // the chosen line of the menu
-	sure    bool            // asking one more time
-	message string          // what became of the last signal
+	target *status.Process // the process that gets the signal, nil while the signal menu is closed
+	signal int             // the chosen line of the menu
+	sure   bool            // asking one more time
+
+	message string // what became of the last signal or session
 }
 
 // press does what a key stands for.
-func (v *view) press(key string, all []status.Process) {
+func (v *view) press(key string, s status.Status) {
 	v.message = ""
-	if v.target != nil {
+	switch {
+	case v.ending != nil:
+		v.pressInQuestion(key, sessions(s))
+		return
+	case v.target != nil:
 		v.pressInMenu(key)
 		return
-	}
-	list := v.list(all)
-	at := v.position(list)
-	steps := map[string]int{"up": -1, "down": 1, "pageup": -10, "pagedown": 10}
-	if step := steps[key]; step != 0 && v.tab == processTab {
-		v.chosen = 0
-		if at = min(at+step, len(list)-1); at > 0 {
-			v.chosen = list[at].PID // follow this process when the order changes
-		}
-		return
-	}
-	if v.typing {
+	case v.typing && steps[key] == 0:
 		v.pressInFilter(key)
 		return
 	}
@@ -74,14 +75,25 @@ func (v *view) press(key string, all []status.Process) {
 	case "left":
 		v.tab = (v.tab + len(tabs) - 1) % len(tabs)
 	}
-	if v.tab == systemTab && key == "up" {
-		v.logo += len(logos) - 1
+	switch v.tab {
+	case systemTab:
+		if step := steps[key]; step != 0 {
+			v.logo += len(logos) + step
+		}
+	case sessionTab:
+		v.pressInSessions(key, sessions(s))
+	case processTab:
+		v.pressInProcesses(key, v.list(s.Processes))
 	}
-	if v.tab == systemTab && key == "down" {
-		v.logo++
-	}
-	if v.tab != processTab {
-		return
+}
+
+func (v *view) pressInProcesses(key string, list []status.Process) {
+	at := v.position(list)
+	if step := steps[key]; step != 0 {
+		v.chosen = 0
+		if at = min(at+step, len(list)-1); at > 0 {
+			v.chosen = list[at].PID // follow this process when the order changes
+		}
 	}
 	switch key {
 	case "/":
