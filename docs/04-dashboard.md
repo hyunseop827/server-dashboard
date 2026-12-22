@@ -52,7 +52,7 @@ Linux shows its state as files. The commands on the right show the same values t
 | Battery | `/sys/class/power_supply` | `grep . /sys/class/power_supply/BAT*/capacity` |
 | IP, router | asks the kernel, `/proc/net/route` | `ip a`, `ip route` |
 | SSH | `/proc/net/tcp`, `/proc/PID/environ`, `/proc/PID/cwd` | `ss -tn sport = :22` |
-| Processes | `/proc/PID/stat`, `/proc/PID/cmdline` | `ps aux` |
+| Processes | `/proc/PID/stat`, `/proc/PID/cmdline`, `/proc/PID/cwd` | `ps aux` |
 | tmux | the `tmux` command | `tmux list-panes -a` |
 | Failed services | the `systemctl` command | `systemctl --failed` |
 
@@ -75,7 +75,7 @@ Linux shows its state as files. The commands on the right show the same values t
 | Web page only on `127.0.0.1` | It shows every running command, so only people who can log in with SSH should see it |
 | Only answer to `localhost` | Stops other websites from reading it through the browser of the Mac |
 | Run as a normal account | Everything it needs can be read without root. It also means that signals only reach the programs of `hyunseop`, because nobody has to log in to use the keyboard |
-| Nothing is chosen at first, and the first button is No | One wrong key must not end anything |
+| Nothing is chosen at first, and the first button is `back` or `no` | One wrong key must not end anything |
 | Ending things only from the laptop screen | The web page stays without any way to change the server |
 | Closing SSH with TERM to its `sshd` process | bash ignores TERM. `sshd` closes the connection, and then the programs in it end too. This process runs as the account that logged in, so root is not needed |
 | Signal, PID and start time | Linux gives the PID of an ended process to a new one. So before sending, it checks that the start time is the same |
@@ -92,7 +92,7 @@ In a virtual machine that was really booted (Ubuntu 25.10, systemd 257, Go 1.24)
 - It changes to offline without a network, to error when a service fails, and to `(battery)` when the charger is unplugged.
 - `Ctrl+Alt+F2` gives a login prompt.
 - With the real keyboard: tabs, the filter, and signals. A program of `hyunseop` ended, and one of root was refused.
-- One SSH connection ended while the others stayed open. The same with tmux sessions. With No, all of them stayed.
+- One SSH connection was killed while the others stayed open. The same with tmux sessions. With `no`, all of them stayed.
 - A new version can be built while it runs, and `restart` switches to it.
 
 With version 1, on a test Linux:

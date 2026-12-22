@@ -37,7 +37,6 @@ type view struct {
 	logo int // how many logos after that of this system
 
 	session string // ID of the chosen SSH connection or tmux session, "" for none
-	open    bool   // the window about it is open
 
 	order  int    // of the processes
 	filter string // only show processes with these words
@@ -47,7 +46,8 @@ type view struct {
 	target *status.Process // the process that gets the signal, nil while the signal menu is closed
 	signal int             // the chosen line of the menu
 
-	sure  bool // the open window asks one more time, with the buttons No and Yes
+	open  bool // the window about what is chosen is open, with the buttons back and kill
+	sure  bool // the window or the menu asks one more time, with the buttons no and yes
 	right bool // the button on the right is chosen
 
 	message string // what became of the last signal or session
@@ -62,11 +62,14 @@ func (v *view) press(key string, s status.Status) {
 	}
 	key = strings.ToLower(key)
 	switch {
-	case v.open:
-		v.pressInSession(key, sessions(s))
-		return
 	case v.target != nil:
 		v.pressInMenu(key)
+		return
+	case v.open && v.tab == sessionTab:
+		v.pressInSession(key, sessions(s))
+		return
+	case v.open:
+		v.pressInProcess(key, v.list(s.Processes))
 		return
 	}
 
@@ -104,19 +107,13 @@ func (v *view) openTab(n int) {
 
 // update lets go of what was chosen when it is gone.
 func (v *view) update(s status.Status) {
-	switch v.tab {
-	case sessionTab:
-		if v.sessionAt(sessions(s)) < 0 {
-			if v.open {
-				v.message = "It has ended"
-			}
-			v.session, v.open = "", false
-		}
-	case processTab:
-		if v.processAt(v.list(s.Processes)) < 0 {
-			v.chosen = 0
-		}
+	if v.tab == sessionTab && v.sessionAt(sessions(s)) >= 0 || v.tab == processTab && v.processAt(v.list(s.Processes)) >= 0 {
+		return
 	}
+	if v.open {
+		v.message = "It has ended"
+	}
+	v.session, v.chosen, v.open = "", 0, false
 }
 
 // move returns the place in a list of n after a step. Above the first one is -1, where nothing is chosen.
@@ -156,10 +153,25 @@ func (v *view) pressInProcesses(key string, list []status.Process) {
 		v.filter, v.chosen = "", 0
 	case "s":
 		v.order = (v.order + 1) % orders
+	case "enter":
+		v.open, v.sure, v.right = at >= 0, false, false
 	case "k":
 		if at >= 0 {
 			v.target, v.signal, v.sure = &list[at], 0, false
 		}
+	}
+}
+
+// pressInProcess is for the window about one process.
+func (v *view) pressInProcess(key string, list []status.Process) {
+	switch {
+	case key == "esc" || key == "enter" && !v.right:
+		v.open = false
+	case key == "enter" || key == "k":
+		v.open = false
+		v.pressInProcesses("k", list) // opens the signal menu
+	default:
+		v.pressInButtons(key)
 	}
 }
 

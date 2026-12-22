@@ -242,6 +242,9 @@ func cut(text string, n int) string {
 	if n <= 0 {
 		return ""
 	}
+	if width(text) <= n {
+		return text
+	}
 	used := 0
 	for i, r := range text {
 		if used+runeWidth(r) > n-1 { // the last cell is for the …
@@ -250,4 +253,18 @@ func cut(text string, n int) string {
 		used += runeWidth(r)
 	}
 	return text
+}
+
+// wrap splits text into lines of at most n cells.
+func wrap(text string, n int) []string {
+	var lines []string
+	start, used := 0, 0
+	for i, r := range text {
+		if used+runeWidth(r) > n {
+			lines = append(lines, text[start:i])
+			start, used = i, 0
+		}
+		used += runeWidth(r)
+	}
+	return append(lines, text[start:])
 }

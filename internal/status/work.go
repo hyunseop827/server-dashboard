@@ -165,6 +165,12 @@ func (p Process) Running() bool {
 	return ok && now.started == p.started
 }
 
+// Directory returns the folder that the process works in, "" if it runs under another account.
+func (p Process) Directory() string {
+	path, _ := os.Readlink(filepath.Join("/proc", strconv.Itoa(p.PID), "cwd"))
+	return path
+}
+
 // owner returns the name of the account that runs the process.
 func owner(proc string, pid int) string {
 	info, err := os.Stat(filepath.Join(proc, strconv.Itoa(pid)))

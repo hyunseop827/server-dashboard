@@ -69,10 +69,10 @@ func rows(c *canvas) []string {
 	return lines
 }
 
-// Every tab, the window about a session, the filter and the signal menu.
+// Every tab, the windows about a session and a process, the filter and the signal menu.
 var screens = [][]string{
 	{"1"}, {"2"}, {"2", "down", "enter"}, {"2", "pagedown", "k", "right"},
-	{"3", "down"}, {"3", "/", "s", "s"}, {"3", "/", "?"}, {"3", "down", "k", "down", "enter"},
+	{"3", "down"}, {"3", "pagedown", "enter"}, {"3", "/", "s", "s"}, {"3", "/", "?"}, {"3", "down", "k", "down", "enter"},
 }
 
 // It must not crash in a small window, and no letter may go outside.
@@ -209,10 +209,10 @@ func TestProcessList(t *testing.T) {
 		}
 	}
 	// When the chosen process ends, no other one may be chosen in its place.
-	v := press(s, "3", "down")
+	v := press(s, "3", "down", "enter", "right")
 	s.Processes = s.Processes[:2]
-	if v.update(s); v.chosen != 0 {
-		t.Errorf("%d is chosen", v.chosen)
+	if v.update(s); v.message != "It has ended" || v.open || v.chosen != 0 {
+		t.Errorf("%+v", v)
 	}
 }
 
@@ -265,8 +265,8 @@ func TestAboutSession(t *testing.T) {
 		},
 	}
 	want := [][]fact{
-		{{"Account", "me"}, {"Since", "2026-12-22 12:00, 1h 0m ago"}, {"Terminal", "pts/0"}, {"Folder", "/home/me"}, {"Programs", "sshd-session: me@pts/0"}, {"", "  bash"}, {"", "    vim notes.md"}},
-		{{"Since", "2026-12-22 13:00, 0s ago"}, {"Programs", "sshd-session: me"}},
+		{{"User", "me"}, {"Since", "2026-12-22 12:00, 1h 0m ago"}, {"TTY", "pts/0"}, {"Directory", "/home/me"}, {"Processes", "sshd-session: me@pts/0"}, {"", "  bash"}, {"", "    vim notes.md"}},
+		{{"Since", "2026-12-22 13:00, 0s ago"}, {"Processes", "sshd-session: me"}},
 		{{"State", "detached, it runs but nobody has it open"}, {"Since", "2026-12-22 12:59, 1m ago"}, {"0:make", "/tmp"}, {"", "bash"}, {"", "  make all"}, {"1:bash", "/"}, {"", "bash"}},
 	}
 	for i, session := range sessions(s) {
@@ -275,9 +275,39 @@ func TestAboutSession(t *testing.T) {
 		}
 	}
 	text := strings.Join(drawText(press(s, "2", "down", "enter"), s, 120, 33), "\n")
-	for _, want := range []string{"┌─ SSH FROM 192.168.0.8 ─", "│ Folder    /home/me  ", "│               vim notes.md  ", "  Close      End  "} {
+	for _, want := range []string{"┌─ SSH FROM 192.168.0.8 ─", "│ Directory  /home/me  ", "│                vim notes.md  ", "  back      kill  "} {
 		if !strings.Contains(text, want) {
 			t.Errorf("%q is not on the screen\n%s", want, text)
+		}
+	}
+}
+
+func TestAboutProcess(t *testing.T) {
+	s := status.Status{ // there is no process -5, so its directory is not known
+		Time:      time.Date(2026, 12, 22, 13, 0, 0, 0, time.Local),
+		Processes: []status.Process{{PID: 1, Command: "/sbin/init"}, {PID: -5, Parent: 1, User: "me", State: "paused", CPU: 12.34, Memory: 5 << 20, Seconds: 90, Command: "/bin/x " + strings.Repeat("a", infoWidth)}},
+	}
+	want := []fact{
+		{"Command", "/bin/x " + strings.Repeat("a", infoWidth-7)}, {"", "aaaaaaa"}, {"User", "me"}, {"Parent", "1 init"}, {"State", "paused, it goes on after the signal CONT"},
+		{"Since", "2026-12-22 12:58, 1m ago"}, {"CPU", "12.3% of one thread"}, {"Memory", "5.0M"},
+	}
+	if got := aboutProcess(s.Processes[1], s); !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+
+	s = sample()
+	for keys, want := range map[string]string{
+		"3 enter":                  "PROCESSES 4",
+		"3 down enter":             "PROCESS 2431",
+		"3 down enter enter":       "PROCESSES 4",
+		"3 down enter right esc":   "PROCESSES 4",
+		"3 down enter k":           "SEND A SIGNAL",
+		"3 down k enter esc":       "PROCESSES 4",
+		"3 down k enter esc enter": "PROCESS 2431",
+	} {
+		text := strings.Join(drawText(press(s, strings.Fields(keys)...), s, 120, 33), "\n")
+		if !strings.Contains(text, "─ "+want+" ─") || strings.Contains(text, "  back      kill  ") != strings.HasPrefix(want, "PROCESS ") {
+			t.Errorf("%s: %s is not open\n%s", keys, want, text)
 		}
 	}
 }
@@ -324,7 +354,7 @@ func TestEndSession(t *testing.T) {
 			t.Errorf("%s must not end anything: %s", keys, v.message)
 		}
 	}
-	if v := press(s, "2", "down", "down", "down", "enter", "right", "enter", "right", "enter"); v.message != "Ended tmux session three" {
+	if v := press(s, "2", "down", "down", "down", "enter", "right", "enter", "right", "enter"); v.message != "Killed tmux session three" {
 		t.Error(v.message)
 	}
 	if _, names := read(); names != "one two" {
@@ -354,6 +384,7 @@ func TestSignals(t *testing.T) {
 		t.Skip("needs /proc")
 	}
 	program := exec.Command("sleep", "60")
+	program.Dir = "/usr"
 	if err := program.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -367,6 +398,9 @@ func TestSignals(t *testing.T) {
 		return list[i]
 	}
 	target := find()
+	if got := target.Directory(); got != "/usr" {
+		t.Errorf("sleep is in %q", got)
+	}
 	send := func(keys ...string) string {
 		v := press(status.Status{Processes: []status.Process{target}}, append([]string{"3", "down", "k"}, keys...)...)
 		return v.message
@@ -384,7 +418,7 @@ func TestSignals(t *testing.T) {
 	if state := find().State; state != "paused" {
 		t.Errorf("after STOP it is %s", state)
 	}
-	send("down", "enter", "right", "enter") // KILL
+	send("esc", "enter", "right", "enter", "down", "enter", "right", "enter") // from the window: kill, then KILL
 	if err := program.Wait(); err == nil || err.Error() != "signal: killed" {
 		t.Errorf("after KILL it ended with: %v", err)
 	}
@@ -456,6 +490,7 @@ func TestCut(t *testing.T) {
 		{"abcdef", 4, "abc…"},
 		{korean + korean, 6, korean + "…"}, // each of these takes two cells
 		{korean + korean, 5, korean + "…"},
+		{"abcd", 4, "abcd"},
 		{"abc", 0, ""},
 	} {
 		if got := cut(c.text, c.n); got != c.want || width(got) > c.n {

@@ -25,11 +25,16 @@ func draw(v view, s status.Status, now time.Time, width, height int, console boo
 		left, right := rest.left(rest.width / 2)
 		drawSSH(left, s.SSH, v.session)
 		drawTmux(right, s.Tmux, v.session, now)
-		if list := sessions(s); v.open && v.sessionAt(list) >= 0 {
-			drawSession(rest, v, list[v.sessionAt(list)])
+		list := sessions(s)
+		if at := v.sessionAt(list); v.open && at >= 0 {
+			drawInfo(rest, v, list[at].title, list[at].facts)
 		}
 	case processTab:
 		drawProcesses(rest, v, s.Processes)
+		if at := v.processAt(s.Processes); v.open && at >= 0 {
+			p := s.Processes[at]
+			drawInfo(rest, v, fmt.Sprintf("PROCESS %d", p.PID), aboutProcess(p, s))
+		}
 		if v.target != nil {
 			drawMenu(rest, v)
 		}
@@ -93,11 +98,11 @@ func drawTabs(a area, v view) {
 	case v.tab == sessionTab && v.session == "":
 		rest.right(0, soft, "↓ choose ")
 	case v.tab == sessionTab:
-		rest.right(0, soft, "←→↑↓ choose   Enter info   k end ")
+		rest.right(0, soft, "←→↑↓ choose   Enter info   k kill ")
 	case v.chosen == 0:
 		rest.right(0, soft, "↓ choose   / filter   s sort ")
 	default:
-		rest.right(0, soft, "↑↓ choose   k signal   / filter   s sort ")
+		rest.right(0, soft, "↑↓ choose   Enter info   k kill   / filter   s sort ")
 	}
 }
 
@@ -320,38 +325,6 @@ func drawTmux(a area, sessions []status.TmuxSession, chosen string, now time.Tim
 	drawRows(a.box(fmt.Sprintf("TMUX %d", len(sessions)), ""), rows, "no sessions")
 }
 
-func drawSession(a area, v view, s session) {
-	const nameWidth = 10
-	in := a.window(80, max(14, len(s.facts)+4)).box(s.title, "")
-	lines, _ := in.top(in.height - 2)
-	for y, f := range s.facts {
-		if y == lines.height-1 && len(s.facts) > lines.height {
-			lines.put(0, y, soft, "…")
-			break
-		}
-		lines.put(0, y, soft, cut(f.name, nameWidth-1))
-		lines.put(nameWidth, y, white, f.value)
-	}
-	if v.sure {
-		drawButtons(in, v, orange, "End it? The programs in it end too.", "No", "Yes")
-	} else {
-		drawButtons(in, v, soft, "←→ choose   Enter press   Esc close", "Close", "End")
-	}
-}
-
-// drawButtons draws two buttons at the end of the last row, and text before them.
-func drawButtons(a area, v view, color color, text, left, right string) {
-	left, right = "  "+left+"  ", "  "+right+"  "
-	_, line := a.top(a.height - 1)
-	line, buttons := line.left(line.width - width(left) - width(right) - 2)
-	line.put(0, 0, color, text)
-	first, second := blue+filled, soft+filled
-	if v.right {
-		first, second = second, first
-	}
-	buttons.put(buttons.put(0, 0, first, left)+2, 0, second, right)
-}
-
 /* Tab 3: processes */
 
 func drawProcesses(a area, v view, all []status.Process) {
@@ -413,10 +386,49 @@ func drawMenu(a area, v view) {
 	}
 	in.mark(2+v.signal, blue)
 	if v.sure {
-		drawButtons(in, v, orange, fmt.Sprintf("Send %s to %d?", chosen.name, p.PID), "No", "Yes")
+		drawButtons(in, v, orange, fmt.Sprintf("Send %s to %d?", chosen.name, p.PID), "no", "yes")
 	} else {
-		in.put(0, in.height-1, soft, "↑↓ choose   Enter send   Esc close")
+		in.put(0, in.height-1, soft, "↑↓ choose   Enter send   Esc back")
 	}
+}
+
+/* Windows */
+
+const (
+	infoName  = 11 // cells for the name of a fact
+	infoWidth = 65 // cells for its value
+)
+
+// drawInfo draws the window about a session or a process.
+func drawInfo(a area, v view, title string, facts []fact) {
+	in := a.window(infoName+infoWidth+4, max(14, len(facts)+4)).box(title, "")
+	lines, _ := in.top(in.height - 2)
+	for y, f := range facts {
+		if y == lines.height-1 && len(facts) > lines.height {
+			lines.put(0, y, soft, "…")
+			break
+		}
+		lines.put(0, y, soft, cut(f.name, infoName-1))
+		lines.put(infoName, y, white, f.value)
+	}
+	if v.sure {
+		drawButtons(in, v, orange, "Kill it? Its processes end too.", "no", "yes")
+	} else {
+		drawButtons(in, v, soft, "←→ choose   Enter press   Esc back", "back", "kill")
+	}
+}
+
+// drawButtons draws two buttons at the end of the last row, and text before them.
+func drawButtons(a area, v view, color color, text, left, right string) {
+	left, right = "  "+left+"  ", "  "+right+"  "
+	_, line := a.top(a.height - 1)
+	line, buttons := line.left(line.width - width(left) - width(right) - 2)
+	line.put(0, 0, color, text)
+	first, second := blue+filled, soft+filled
+	if v.right {
+		first, second = second, first
+	}
+	buttons.put(buttons.put(0, 0, first, left)+2, 0, second, right)
 }
 
 /* Shorter text */
