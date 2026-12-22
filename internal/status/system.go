@@ -202,6 +202,11 @@ type Sensor struct {
 	Temp float64 `json:"temp"` // Celsius
 }
 
+// Hot tells if the part is so hot that it slows itself down or may break.
+func (s Sensor) Hot() bool {
+	return s.Name == cpuSensor && s.Temp >= 95 || s.Name == ssdSensor && s.Temp >= 80
+}
+
 // readSensors reads temperatures from /sys/class/hwmon.
 // Every part has a folder. Its name is in "name", its temperature (1/1000 degrees) in "temp1_input".
 func readSensors(dir string) []Sensor {

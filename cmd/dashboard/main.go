@@ -1,8 +1,9 @@
 // dashboard runs on the home server. It shows the state of the server in two places.
-// It only shows things and cannot change anything.
 //
-//   - Screen of the laptop: with -screen it draws on the current terminal as text.
-//   - Browser on the Mac: forward the port with SSH and open http://localhost:8080.
+//   - Screen of the laptop: with -screen it draws on the current terminal as text. The keyboard
+//     changes tabs, filters the processes and sends signals to them.
+//   - Browser on the Mac: forward the port with SSH and open http://localhost:8080. This page only
+//     shows things and cannot change anything.
 //
 // Normally systemd starts it at boot (systemd/dashboard.service).
 package main
@@ -35,7 +36,7 @@ var web embed.FS
 
 func main() {
 	port := flag.Uint("port", 8080, "port of the web page, 0 for no web page")
-	onScreen := flag.Bool("screen", false, "also draw on this terminal")
+	onScreen := flag.Bool("screen", false, "also draw on this terminal and use its keyboard")
 	sshPort := flag.Uint("ssh-port", 22, "port that sshd uses")
 	flag.Parse()
 	if runtime.GOOS != "linux" {
@@ -55,7 +56,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if *onScreen {
-		if err := screen.Run(ctx, monitor.Last); err != nil {
+		if err := screen.Run(ctx, monitor); err != nil {
 			log.Fatal(err)
 		}
 	}

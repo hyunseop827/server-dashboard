@@ -35,7 +35,7 @@ type Status struct {
 	Network   []Interface   `json:"network"`
 	SSH       []SSH         `json:"ssh"`
 	Tmux      []TmuxSession `json:"tmux"`
-	Processes Processes     `json:"processes"`
+	Processes []Process     `json:"processes"`
 	Problems  []string      `json:"problems"` // empty when all is well
 	History   []Point       `json:"history"`  // oldest first
 }
@@ -59,8 +59,9 @@ type counters struct {
 // Monitor reads the state every 2 seconds and returns the last one when asked.
 type Monitor struct {
 	sshPort  uint16
-	before   counters // the values from last time, used only by Run
-	failed   []string // failed services
+	again    chan struct{} // see Refresh
+	before   counters      // the values from last time, used only by Run
+	failed   []string      // failed services
 	failedAt time.Time
 
 	mu   sync.Mutex // Run writes last while the web server reads it
@@ -68,7 +69,7 @@ type Monitor struct {
 }
 
 func NewMonitor(sshPort uint16) *Monitor {
-	m := &Monitor{sshPort: sshPort}
+	m := &Monitor{sshPort: sshPort, again: make(chan struct{})}
 	m.read() // the first values to compare with
 	return m
 }
@@ -76,8 +77,20 @@ func NewMonitor(sshPort uint16) *Monitor {
 // Run reads the state every 2 seconds. It never ends, so start it as a goroutine.
 func (m *Monitor) Run() {
 	for {
-		time.Sleep(Interval)
+		select {
+		case <-time.After(Interval):
+		case <-m.again:
+			time.Sleep(200 * time.Millisecond) // a process needs a moment to end
+		}
 		m.read()
+	}
+}
+
+// Refresh does not wait for the 2 seconds. It is for changes that someone wants to see at once.
+func (m *Monitor) Refresh() {
+	select {
+	case m.again <- struct{}{}:
+	default: // it is reading right now
 	}
 }
 
@@ -113,7 +126,7 @@ func (m *Monitor) read() {
 		Network:   readNetwork(m.before, now),
 		SSH:       findSSH("/proc", peers, processes, uptime),
 		Tmux:      readTmux(),
-		Processes: topProcesses("/proc", m.before, now, processes, uptime),
+		Processes: listProcesses("/proc", m.before, now, processes, uptime),
 	}
 	s.Problems = findProblems(&s, m.failed)
 	first := m.before.time.IsZero()

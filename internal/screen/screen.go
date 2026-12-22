@@ -1,8 +1,11 @@
-// Package screen draws the state of the home server on a terminal as text.
+// Package screen shows the state of the home server on a terminal as text and reads its keyboard.
 // The laptop has no windows or browser, so this is what its screen shows.
 //
-//	screen.go  prepares the terminal and draws again every second
+//	screen.go  prepares the terminal and draws again when time passes or a key is pressed
+//	keys.go    what each key does
+//	signal.go  sends signals to processes
 //	draw.go    what to draw and where
+//	logo.go    the logo that turns
 //	canvas.go  the board that the letters are put on
 package screen
 
@@ -10,7 +13,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -24,22 +26,24 @@ import (
 const (
 	bigFont  = "Lat15-Terminus32x16" // one letter is 16x32 pixels, so it can be read from further away
 	fontTime = 10 * time.Second      // after the size of the screen changes, set the font again for this long
+	frames   = 15                    // how often the logo is drawn in a second
 )
 
-// Run draws the screen again every second until ctx ends. The state comes from last.
+// Run draws the state from the monitor and does what the keyboard says until ctx ends.
 //
-// It draws everything every time, not only what changed. Messages from the kernel can get in the
-// way and the colors can be reset during boot. Drawing again repairs that within a second.
-func Run(ctx context.Context, last func() status.Status) error {
+// Once a second it sends the whole screen. Messages from the kernel can get in the way and the
+// colors can be reset during boot, and this repairs it. In between it only sends what has changed.
+func Run(ctx context.Context, monitor *status.Monitor) error {
 	if width, _ := terminalSize(); width == 0 {
 		return errors.New("this can only draw on a terminal")
 	}
 	console := os.Getenv("TERM") == "linux" // the screen of the laptop. Over SSH the terminal has another name
 
-	// Do not print the keys that are pressed, do not let Ctrl+S stop the screen, and ignore all keys.
+	// Get each key at once instead of a line after Enter, do not print it, and do not let Ctrl+S stop the screen.
 	settings := run("stty", "-g") // the settings now
-	run("stty", "-echo", "-icanon", "-ixon")
-	go io.Copy(io.Discard, os.Stdin)
+	run("stty", "-icanon", "-echo", "-ixon")
+	keys := make(chan string)
+	go readKeys(os.Stdin, keys)
 	fmt.Print("\x1b[?1049h") // put the current screen aside
 	defer func() {
 		if console {
@@ -49,27 +53,45 @@ func Run(ctx context.Context, last func() status.Status) error {
 		run("stty", settings)
 	}()
 
-	tick := time.NewTicker(time.Second)
-	defer tick.Stop()
+	var v view
+	var shown *canvas // what is on the screen, nil to send everything
+	var second int64
 	var width, height int
 	var changed time.Time
 	for {
+		now := time.Now()
+		if now.Unix() != second {
+			second, shown = now.Unix(), nil
+		}
 		if w, h := terminalSize(); w != width || h != height { // the size can change at any time
-			width, height, changed = w, h, time.Now()
+			width, height, changed, shown = w, h, now, nil
 		}
 		// Use a bigger font on the console. If the graphics driver starts late during boot, another
 		// program resets the font. That also changes the size of the screen, so then set it again.
-		if console && time.Since(changed) < fontTime {
+		if console && shown == nil && now.Sub(changed) < fontTime {
 			run("setfont", bigFont)
 			width, height = terminalSize()
 		}
-		if _, err := os.Stdout.WriteString(draw(last(), time.Now(), width, height, console).encode()); err != nil {
+		state := monitor.Last()
+		board := draw(v, state, now, width, height, console)
+		if _, err := os.Stdout.WriteString(board.encode(shown)); err != nil {
 			return err
+		}
+		shown = board
+
+		every := time.Second
+		if v.tab == systemTab {
+			every /= frames
 		}
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-tick.C:
+		case key := <-keys:
+			v.press(key, state.Processes)
+			if v.message != "" { // a signal was sent
+				monitor.Refresh()
+			}
+		case <-time.After(every - now.Sub(now.Truncate(every))):
 		}
 	}
 }

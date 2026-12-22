@@ -19,7 +19,7 @@ func findProblems(s *Status, failed []string) []string {
 		add("service failed: %s", name)
 	}
 	for _, sensor := range s.Sensors {
-		if (sensor.Name == cpuSensor && sensor.Temp >= 95) || (sensor.Name == ssdSensor && sensor.Temp >= 80) {
+		if sensor.Hot() {
 			add("%s is hot: %.0f°C", sensor.Name, sensor.Temp)
 		}
 	}
@@ -30,9 +30,6 @@ func findProblems(s *Status, failed []string) []string {
 		if disk.Used*10 > (disk.Used+disk.Free)*9 {
 			add("disk is almost full: %s", disk.Path)
 		}
-	}
-	if s.Battery != nil && !s.Battery.PluggedIn {
-		add("running on battery")
 	}
 	return problems
 }

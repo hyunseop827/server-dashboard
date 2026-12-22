@@ -1,9 +1,7 @@
 package status
 
 import (
-	"cmp"
 	"context"
-	"maps"
 	"os"
 	"os/exec"
 	"os/user"
@@ -17,7 +15,6 @@ import (
 
 const (
 	hertz     = 100 // Linux counts CPU time in 1/100 seconds
-	topCount  = 15  // how many to send, both for the most CPU and for the most memory
 	maxLength = 300 // very long commands are cut
 )
 
@@ -28,6 +25,7 @@ type process struct {
 	group      int    // processes started together, like "cat file | less"
 	foreground int    // the group in the foreground of its terminal, -1 without a terminal
 	name       string // name of the program (up to 15 letters)
+	state      string // what it is doing now, one letter
 	ticks      uint64 // CPU time used so far
 	started    uint64 // when it started, counted from boot
 	memory     uint64 // bytes
@@ -77,6 +75,7 @@ func parseProcess(stat string) (process, bool) {
 		group:      group,
 		foreground: foreground,
 		name:       stat[begin+1 : end],
+		state:      f[0],
 		ticks:      toUint(f[11]) + toUint(f[12]), // time spent by the program + by the kernel for it
 		started:    toUint(f[19]),
 		memory:     toUint(f[21]) * uint64(os.Getpagesize()),
@@ -104,54 +103,64 @@ func commandLine(proc string, p process) string {
 	return command
 }
 
-// Processes are the processes that are running.
-type Processes struct {
-	Total int       `json:"total"` // without kernel workers
-	List  []Process `json:"list"`
-}
-
+// Process is one running program.
 type Process struct {
 	PID     int     `json:"pid"`
 	User    string  `json:"user"`
-	CPU     float64 `json:"cpu"` // 100 is one full thread. It can go over 100 with several
+	State   string  `json:"state"` // see states
+	CPU     float64 `json:"cpu"`   // 100 is one full thread. It can go over 100 with several
 	Memory  uint64  `json:"memory"`
 	Seconds float64 `json:"seconds"` // seconds since it started
 	Command string  `json:"command"`
+
+	started uint64
 }
 
-// topProcesses picks the ones with the most CPU and the ones with the most memory.
-func topProcesses(proc string, before, now counters, processes map[int]process, uptime float64) Processes {
+// states says what the letters in /proc/PID/stat mean. The full list is in man proc_pid_stat.
+var states = map[string]string{
+	"R": "running",
+	"S": "sleeping", // waits for something, such as a key or the network
+	"D": "disk",     // waits for the disk and cannot be ended now
+	"T": "paused",
+	"t": "paused",
+	"Z": "ended", // the process that started it has not looked at the result yet
+	"I": "idle",
+}
+
+// listProcesses lists all processes, without the workers of the kernel that have nothing to do.
+func listProcesses(proc string, before, now counters, processes map[int]process, uptime float64) []Process {
 	elapsed := now.time.Sub(before.time)
-	usage := make(map[int]float64)
-	result := Processes{List: []Process{}}
+	list := []Process{}
 	for pid, p := range processes {
 		// A process that was not there last time started after that, so counting from 0 is right.
-		usage[pid] = rate(before.process[pid], p.ticks, elapsed) / hertz * 100
-		if !p.isKernel() {
-			result.Total++
+		usage := rate(before.process[pid], p.ticks, elapsed) / hertz * 100
+		if p.isKernel() && usage < 1 {
+			continue
 		}
-	}
-
-	byCPU := slices.SortedFunc(maps.Keys(processes), func(a, b int) int {
-		return cmp.Or(cmp.Compare(usage[b], usage[a]), cmp.Compare(processes[b].memory, processes[a].memory), a-b)
-	})
-	byMemory := slices.SortedFunc(maps.Keys(processes), func(a, b int) int {
-		return cmp.Or(cmp.Compare(processes[b].memory, processes[a].memory), a-b)
-	})
-	picked := slices.Concat(byCPU[:min(topCount, len(byCPU))], byMemory[:min(topCount, len(byMemory))])
-	slices.Sort(picked)
-	for _, pid := range slices.Compact(picked) {
-		p := processes[pid]
-		result.List = append(result.List, Process{
+		command, user := commandLine(proc, p), owner(proc, pid)
+		if user == "" { // it ended just now
+			continue
+		}
+		list = append(list, Process{
 			PID:     pid,
-			User:    owner(proc, pid),
-			CPU:     usage[pid],
+			User:    user,
+			State:   states[p.state],
+			CPU:     usage,
 			Memory:  p.memory,
 			Seconds: p.age(uptime),
-			Command: commandLine(proc, p),
+			Command: command,
+			started: p.started,
 		})
 	}
-	return result
+	slices.SortFunc(list, func(a, b Process) int { return a.PID - b.PID })
+	return list
+}
+
+// Running tells if the process is still there. The PID alone is not enough, because Linux gives the
+// number of an ended process to a new one. The time when it started is different then.
+func (p Process) Running() bool {
+	now, ok := parseProcess(readText("/proc", strconv.Itoa(p.PID), "stat"))
+	return ok && now.started == p.started
 }
 
 // owner returns the name of the account that runs the process.

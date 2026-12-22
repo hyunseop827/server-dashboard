@@ -165,7 +165,7 @@ func TestParseProcess(t *testing.T) {
 	// Names with brackets and spaces must work too.
 	p, ok := parseProcess(stat(7, "a) S 1 (b", 1, 7, 70, 250, 5000))
 	page := uint64(os.Getpagesize())
-	check(t, "process", p, process{parent: 1, group: 7, foreground: 70, name: "a) S 1 (b", ticks: 250, started: 5000, memory: 100 * page})
+	check(t, "process", p, process{parent: 1, group: 7, foreground: 70, name: "a) S 1 (b", state: "S", ticks: 250, started: 5000, memory: 100 * page})
 	check(t, "ok", ok, true)
 	check(t, "age", p.age(60), 10.0)
 	for _, bad := range []string{"", "7 (bash", "7 (bash) S 1", ")("} {
@@ -224,24 +224,27 @@ func TestFindSSH(t *testing.T) {
 	check(t, "two devices", findSSH(dir, peers, readProcesses(dir), 100), want)
 }
 
-func TestTopProcesses(t *testing.T) {
+func TestListProcesses(t *testing.T) {
 	dir := makeFiles(t, map[string]string{
 		"2/stat":  stat(2, "kthreadd", 0, 0, -1, 0, 0),
 		"3/stat":  stat(3, "kworker/0:1", 2, 0, -1, 0, 0),
+		"4/stat":  stat(4, "kworker/1:1", 2, 0, -1, 20, 0),
 		"10/stat": stat(10, "busy", 1, 10, -1, 500, 0), "10/cmdline": "/usr/bin/busy\x00--all\x00",
 		"11/stat": stat(11, "new", 1, 11, -1, 100, 0), "11/cmdline": "new\x00",
 	})
 	start := time.Now()
-	before := counters{time: start, process: map[int]uint64{2: 0, 3: 0, 10: 300}}
+	before := counters{time: start, process: map[int]uint64{10: 300}}
 	now := counters{time: start.Add(2 * time.Second)}
-	got := topProcesses(dir, before, now, readProcesses(dir), 100)
-	check(t, "number without kernel workers", got.Total, 2)
+	processes := readProcesses(dir)
+	processes[12] = process{pid: 12, name: "ended"} // its files are gone already
 	usage := make(map[string]float64)
-	for _, p := range got.List {
+	for _, p := range listProcesses(dir, before, now, processes, 100) {
+		check(t, "state", p.State, "sleeping")
 		usage[p.Command] = p.CPU
 	}
 	// In 2 seconds busy used 2 seconds of CPU, and new, which just started, used 1.
-	check(t, "CPU", usage, map[string]float64{"/usr/bin/busy --all": 100, "new": 50, "[kthreadd]": 0, "[kworker/0:1]": 0})
+	// Kernel workers are only there while they do something.
+	check(t, "CPU", usage, map[string]float64{"/usr/bin/busy --all": 100, "new": 50, "[kworker/1:1]": 10})
 }
 
 func TestParseTmux(t *testing.T) {
@@ -286,6 +289,9 @@ func TestProblems(t *testing.T) {
 		}
 	}
 	check(t, "all is well", findProblems(good(), nil), []string{})
+	unplugged := good()
+	unplugged.Battery.PluggedIn = false // shown next to the state, but not as an error
+	check(t, "on battery", findProblems(unplugged, nil), []string{})
 	check(t, "computer without a battery", findProblems(&Status{}, nil), []string{})
 
 	for want, change := range map[string]func(*Status){
@@ -293,7 +299,6 @@ func TestProblems(t *testing.T) {
 		"SSD is hot: 80°C":       func(s *Status) { s.Sensors[1].Temp = 80 },
 		"memory is almost full":  func(s *Status) { s.Memory.Used = 91 },
 		"disk is almost full: /": func(s *Status) { s.Disks[0].Used = 91 },
-		"running on battery":     func(s *Status) { s.Battery.PluggedIn = false },
 	} {
 		s := good()
 		change(s)

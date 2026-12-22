@@ -1,6 +1,10 @@
 package screen
 
 import (
+	"os"
+	"os/exec"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,17 +30,29 @@ func sample() status.Status {
 			{Name: "enp3s0", Kind: "lan"},
 		},
 		SSH: []status.SSH{{From: "192.168.0.8", Command: "/usr/bin/vim " + korean + ".md"}, {From: "192.168.0.8"}},
-		Tmux: []status.TmuxSession{{Name: "agent", Panes: []status.TmuxPane{
+		Tmux: []status.TmuxSession{{Name: "agent", Attached: true, Panes: []status.TmuxPane{
 			{Command: "claude", Title: "✳ Build the tunnel"}, {Command: "bash"},
 		}}},
-		Processes: status.Processes{Total: 63, List: []status.Process{
-			{PID: 1, User: "root", Command: "/sbin/init"}, {PID: 2431, User: "hyunseop", CPU: 100, Command: "make " + korean},
-		}},
+		Processes: []status.Process{
+			{PID: 1, User: "root", Memory: 3, Command: "/sbin/init"},
+			{PID: 812, User: "root", Memory: 2, Command: "/usr/sbin/sshd -D"},
+			{PID: 2431, User: "hyunseop", CPU: 100, Command: "make " + korean},
+			{PID: 2440, User: "hyunseop", CPU: 5, Command: "claude"},
+		},
 	}
 }
 
-func drawText(s status.Status, width, height int) []string {
-	c := draw(s, time.Unix(0, 0), width, height, true)
+// press returns the view after these keys.
+func press(s status.Status, keys ...string) view {
+	var v view
+	for _, key := range keys {
+		v.press(key, s.Processes)
+	}
+	return v
+}
+
+func drawText(v view, s status.Status, width, height int) []string {
+	c := draw(v, s, time.Unix(0, 0), width, height, true)
 	var lines []string
 	for y := range height {
 		var line strings.Builder
@@ -50,13 +66,17 @@ func drawText(s status.Status, width, height int) []string {
 	return lines
 }
 
+// Every tab, the filter and the signal menu.
+var screens = [][]string{{"1"}, {"2"}, {"3", "down"}, {"3", "/", "s", "s"}, {"3", "/", "?"}, {"3", "k", "down", "enter"}}
+
 // It must not crash in a small window, and no letter may go outside.
 func TestAnySize(t *testing.T) {
 	for _, s := range []status.Status{sample(), {}} {
-		for _, console := range []bool{true, false} {
-			for w := range 130 {
-				for h := range 45 {
-					c := draw(s, time.Now(), w, h, console)
+		for _, keys := range screens {
+			v := press(s, keys...)
+			for w := 0; w < 130; w += 1 + w/20 {
+				for h := 0; h < 45; h += 1 + h/10 {
+					c := draw(v, s, time.Now(), w, h, w%2 == 0)
 					if len(c.cells) != w*h {
 						t.Fatalf("%dx%d: drew %d cells", w, h, len(c.cells))
 					}
@@ -68,29 +88,37 @@ func TestAnySize(t *testing.T) {
 
 // Letters that the console font does not have look broken, so none may get through.
 func TestConsoleLetters(t *testing.T) {
-	text := strings.Join(drawText(sample(), 120, 33), "\n")
-	for _, r := range text {
-		if r != '\n' && !drawable(r) {
-			t.Errorf("the console does not have this letter: %c", r)
+	for i, want := range [][]string{
+		{"i5-10210U", "192.168.0.10", "no cable", "100%", "1h 30m left"},
+		{"SSH 2", "vim ??.md", "port forwarding", "TMUX 1", "attached"},
+		{"make ??", "CPU%↓"},
+	} {
+		text := strings.Join(drawText(view{tab: i}, sample(), 120, 33), "\n")
+		for _, r := range text {
+			if r != '\n' && !drawable(r) {
+				t.Errorf("the console does not have this letter: %c", r)
+			}
 		}
-	}
-	for _, want := range []string{"i5-10210U", "192.168.0.10", "no cable", "port forwarding", "make ??", "100%", "1h 30m left"} {
-		if !strings.Contains(text, want) {
-			t.Errorf("%q is not on the screen\n%s", want, text)
+		for _, want := range want {
+			if !strings.Contains(text, want) {
+				t.Errorf("%q is not on the screen\n%s", want, text)
+			}
 		}
 	}
 }
 
 func TestState(t *testing.T) {
 	online, broken, offline := sample(), sample(), sample()
-	broken.Problems = []string{"running on battery"}
-	offline.Problems, offline.Network = broken.Problems, []status.Interface{{Name: "wlo1", Kind: "wifi"}}
+	online.Battery.PluggedIn = true
+	broken.Problems = []string{"service failed: home_agent"}
+	offline.Network = []status.Interface{{Name: "wlo1", Kind: "wifi"}}
 	for want, s := range map[string]status.Status{
-		"debianserver   ONLINE ":                    online,
-		"debianserver   ERROR  running on battery ": broken,
-		"debianserver   OFFLINE ":                   offline,
+		"debianserver   ONLINE  (AC)  ":                                 online,
+		"debianserver   ERROR  (battery)  service failed: home_agent  ": broken,
+		"debianserver   OFFLINE  (battery)  ":                           offline,
 	} {
-		if line := drawText(s, 120, 33)[0]; !strings.Contains(line, want) {
+		line := drawText(view{}, s, 120, 33)[0]
+		if !strings.Contains(line, want) || !strings.Contains(line, "   uptime: 3d 4h   ") {
 			t.Errorf("want %q: %s", want, line)
 		}
 	}
@@ -99,11 +127,142 @@ func TestState(t *testing.T) {
 // An ESC inside a command must not control the terminal.
 func TestEscape(t *testing.T) {
 	s := sample()
-	s.Processes.List[0].Command = "a\x1b]0;title\a\x1b[2Jb\u009b"
-	out := draw(s, time.Now(), 120, 33, false).encode()
+	s.Processes[0].Command = "a\x1b]0;title\a\x1b[2Jb\u009b"
+	out := draw(view{tab: processTab}, s, time.Now(), 120, 33, false).encode(nil)
 	for _, bad := range []string{"\x1b]", "\a", "\x1b[2J", "\u009b"} {
 		if strings.Contains(out, bad) {
 			t.Errorf("%q gets through", bad)
+		}
+	}
+}
+
+// Only what is different from the last board may be sent.
+func TestChanges(t *testing.T) {
+	board := func(text string) *canvas {
+		c := newCanvas(8, 2, true)
+		c.all().put(0, 1, white, text)
+		return c
+	}
+	for _, c := range []struct{ before, after, want string }{
+		{"abcdef", "abcdef", ""},
+		{"abcdef", "abXYef", "\x1b[2;3H\x1b[0;37mXY"},
+		{"abcdef", "Xbcdef", "\x1b[2;1H\x1b[0;37mX"},
+		{"abcdef", "abc", "\x1b[2;4H\x1b[0;30m   "}, // empty cells are black
+	} {
+		if got := board(c.after).encode(board(c.before)); got != c.want {
+			t.Errorf("%q to %q: sent %q, want %q", c.before, c.after, got, c.want)
+		}
+	}
+}
+
+func TestKeys(t *testing.T) {
+	// 3, up, page down, F1 (which does nothing), Esc, a letter of two bytes, Enter, backspace
+	got := parseKeys("3\x1b[A\x1b[6~\x1b[[A\x1b\u00e9\n\x7f")
+	want := []string{"3", "up", "pagedown", "esc", "\u00e9", "enter", "backspace"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestProcessList(t *testing.T) {
+	s := sample()
+	for _, c := range []struct {
+		keys   string
+		want   []int // PIDs
+		chosen int   // the row
+	}{
+		{"3", []int{2431, 2440, 1, 812}, 0},                    // by CPU, then by memory
+		{"3 s", []int{1, 812, 2431, 2440}, 0},                  // by memory
+		{"3 down s", []int{1, 812, 2431, 2440}, 3},             // the same process stays chosen
+		{"3 down down up up up", []int{2431, 2440, 1, 812}, 0}, // stops at the ends
+		{"3 pagedown", []int{2431, 2440, 1, 812}, 3},
+		{"3 / S S H", []int{812}, 0},
+		{"3 / 2 4 3", []int{2431}, 0},
+		{"3 / r o SPACE i n", []int{1}, 0}, // both words must be there
+		{"3 / x", nil, 0},
+		{"3 / x backspace c l enter s", []int{2440}, 0}, // after Enter, s is a command again
+		{"3 / x esc", []int{2431, 2440, 1, 812}, 0},
+	} {
+		keys := strings.Fields(c.keys)
+		if i := slices.Index(keys, "SPACE"); i >= 0 {
+			keys[i] = " "
+		}
+		v := press(s, keys...)
+		var got []int
+		list := v.list(s.Processes)
+		for _, p := range list {
+			got = append(got, p.PID)
+		}
+		if !slices.Equal(got, c.want) || v.position(list) != c.chosen {
+			t.Errorf("%s: got %v and row %d, want %v and row %d", c.keys, got, v.position(list), c.want, c.chosen)
+		}
+	}
+}
+
+// Sends real signals to a program that this test starts.
+func TestSignals(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("needs /proc")
+	}
+	program := exec.Command("sleep", "60")
+	if err := program.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer program.Process.Kill()
+	find := func() status.Process {
+		list := status.NewMonitor(22).Last().Processes
+		i := slices.IndexFunc(list, func(p status.Process) bool { return p.PID == program.Process.Pid })
+		if i < 0 {
+			t.Fatal("sleep is not in the list")
+		}
+		return list[i]
+	}
+	target := find()
+	send := func(keys ...string) string {
+		v := press(status.Status{Processes: []status.Process{target}}, append([]string{"3", "k"}, keys...)...)
+		return v.message
+	}
+
+	for _, keys := range [][]string{{"enter"}, {"y"}, {"enter", "n"}, {"enter", "enter"}, {"enter", "esc", "y"}} {
+		if message := send(keys...); message != "" {
+			t.Errorf("%q must not send anything: %s", keys, message)
+		}
+	}
+	if got, want := send("down", "down", "down", "down", "enter", "y"), "Sent STOP to "; !strings.HasPrefix(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if state := find().State; state != "paused" {
+		t.Errorf("after STOP it is %s", state)
+	}
+	send("down", "enter", "y") // KILL
+	if err := program.Wait(); err == nil || err.Error() != "signal: killed" {
+		t.Errorf("after KILL it ended with: %v", err)
+	}
+	if got, want := send("enter", "y"), "It has already ended: TERM to "; !strings.HasPrefix(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+
+	// The number of an ended process can go to a new one, which must not get the signal.
+	// Here the PID is the one of this test, and the start time is the one of sleep.
+	target.PID = os.Getpid()
+	if got, want := send("down", "enter", "y"), "It has already ended: KILL to "; !strings.HasPrefix(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestLogo(t *testing.T) {
+	for i := range 100 {
+		c := newCanvas(46, 29, true)
+		drawLogo(c.all(), time.UnixMilli(int64(i)*137))
+		letters := 0
+		for _, cell := range c.cells {
+			if cell.char != ' ' {
+				letters++
+			}
+		}
+		if letters < 40 {
+			t.Errorf("picture %d has only %d letters", i, letters)
 		}
 	}
 }

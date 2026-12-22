@@ -178,7 +178,7 @@ function showServer(s) {
 
   if (battery) {
     $("battery").replaceChildren(...value(percent(battery.percent)));
-    setMeter($("battery-meter"), battery.percent, !battery.pluggedIn);
+    setMeter($("battery-meter"), battery.percent);
     $("battery-note").textContent = [
       battery.pluggedIn ? (battery.status === "Charging" ? "Charging" : "Plugged in") : "Unplugged",
       battery.hours && `${duration(battery.hours * 3600)} left`,
@@ -245,11 +245,11 @@ function showTmux(sessions, now) {
 }
 
 let sortBy = "cpu";
-let processes = { total: 0, list: [] };
+let processes = [];
 
 function showProcesses() {
-  $("process-count").textContent = processes.total;
-  const top = processes.list.toSorted((a, b) => b[sortBy] - a[sortBy] || b.memory - a.memory).slice(0, 15);
+  $("process-count").textContent = processes.length;
+  const top = processes.toSorted((a, b) => b[sortBy] - a[sortBy] || b.memory - a.memory).slice(0, 15);
   fillTable("processes", top.map((p) => el("tr", "",
     longCell("mono", shortCommand(p.command), p.command),
     el("td", "number", `${p.cpu.toFixed(1)}%`),

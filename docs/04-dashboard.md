@@ -1,21 +1,23 @@
 # Dashboard
 
-Shows the state of the home server in two places. It only shows things and cannot control the server.
+Shows the state of the home server in two places.
 
-- **Laptop screen**: appears instead of the login prompt when the laptop starts.
-- **Browser on the Mac**: over SSH.
+- **Laptop screen**: appears instead of the login prompt when the laptop starts. The keyboard changes tabs, filters processes and sends signals to them.
+- **Browser on the Mac**: over SSH. It only shows things.
 
-How to install, update and open it is in the [README](../README.md).
+How to install, update and use it is in the [README](../README.md).
 
-Status: version 2 (2026-12-22). It starts by itself on the real laptop.
+Status: version 3 (2026-12-22). It starts by itself on the real laptop.
 
 ## What the state means
 
 | State | Meaning |
 |---|---|
 | Online (green) | All is well |
-| Error (orange) | The reason is next to it: a service failed, the CPU is at 95°C or the SSD at 80°C or more, memory or a disk is more than 90% full, the charger is unplugged, or the dashboard has a bug |
+| Error (orange) | The reason is next to it: a service failed, the CPU is at 95°C or the SSD at 80°C or more, memory or a disk is more than 90% full, or the dashboard has a bug |
 | Offline (red) | On the Mac: the home server does not answer. It may be off, or only SSH is disconnected. On the laptop: there is no network |
+
+On the laptop, `(AC)` or `(battery)` next to the state tells where the power comes from. Running on battery is not an error.
 
 The text is in English because the Linux console has no Korean letters. Korean in a command is shown as `?`.
 
@@ -26,12 +28,12 @@ The text is in English because the Linux console has no Korean letters. Korean i
                           └───────▶ browser on the Mac
 ```
 
-It reads the state every 2 seconds. The laptop screen is drawn again every second, and the browser asks every 2 seconds. The last 10 minutes are kept in memory for the graphs. Nothing is saved to a file, so they are gone when it stops.
+It reads the state every 2 seconds, and right after a signal was sent. The laptop screen is drawn again every second, or 15 times a second while the logo turns, and the browser asks every 2 seconds. The last 10 minutes are kept in memory for the graphs. Nothing is saved to a file, so they are gone when it stops.
 
 | Code | What it does |
 |---|---|
 | `internal/status/` | Reads the state, finds errors |
-| `internal/screen/` | Draws on the laptop screen |
+| `internal/screen/` | Draws on the laptop screen, reads its keyboard, sends signals |
 | `cmd/dashboard/main.go` | Starts everything, web server |
 | `cmd/dashboard/web/` | The web page (HTML, CSS, JavaScript). It is built into the program |
 | `systemd/dashboard.service` | Starts it at boot |
@@ -50,7 +52,7 @@ Linux shows its state as files. The commands on the right show the same values t
 | Battery | `/sys/class/power_supply` | `grep . /sys/class/power_supply/BAT*/capacity` |
 | IP, router | asks the kernel, `/proc/net/route` | `ip a`, `ip route` |
 | SSH | `/proc/net/tcp`, `/proc/PID/environ` | `ss -tn sport = :22` |
-| Processes | `/proc/PID/stat` | `cat /proc/self/stat` |
+| Processes | `/proc/PID/stat`, `/proc/PID/cmdline` | `ps aux` |
 | tmux | the `tmux` command | `tmux list-panes -a` |
 | Failed services | the `systemctl` command | `systemctl --failed` |
 
@@ -71,7 +73,11 @@ Linux shows its state as files. The commands on the right show the same values t
 | Go | The same program was also written in C to compare. C needs 2MB of memory and 201 lines, Go 13MB and 107 lines. With 16GB that does not matter, and Go comes with a web server |
 | Web page only on `127.0.0.1` | It shows every running command, so only people who can log in with SSH should see it |
 | Only answer to `localhost` | Stops other websites from reading it through the browser of the Mac |
-| Run as a normal account | Everything it needs can be read without root |
+| Run as a normal account | Everything it needs can be read without root. It also means that signals only reach the programs of `hyunseop`, because nobody has to log in to use the keyboard |
+| Signals only from the laptop screen | The web page stays without any way to change the server |
+| Signal, PID and start time | Linux gives the PID of an ended process to a new one. So before sending, it checks that the start time is the same |
+| Its own code for the logo | `fetch` draws on the same terminal, so the two cannot run on one screen. The logo is a text file, `internal/screen/logo.txt` |
+| Send only the letters that changed | The logo changes 15 times a second. The whole screen is sent once a second, to repair what kernel messages or a new font did to it |
 | No libraries | What comes with Go is enough |
 
 ## What was tested
@@ -79,8 +85,9 @@ Linux shows its state as files. The commands on the right show the same values t
 In a virtual machine that was really booted (Ubuntu 25.10, systemd 257, Go 1.24):
 
 - It appears on the screen at boot. After it is killed, it is back in a few seconds.
-- It changes to offline without a network, and to error when a service fails or the charger is unplugged.
-- `Ctrl+Alt+F2` gives a login prompt. Pressing keys on the dashboard does not break it.
+- It changes to offline without a network, to error when a service fails, and to `(battery)` when the charger is unplugged.
+- `Ctrl+Alt+F2` gives a login prompt.
+- With the real keyboard: tabs, the filter, and signals. A program of `hyunseop` ended, and one of root was refused.
 - A new version can be built while it runs, and `restart` switches to it.
 
 With version 1, on a test Linux:
@@ -89,7 +96,7 @@ With version 1, on a test Linux:
 - Memory and disk matched `free` and `df`.
 - `192.168.0.10:8080` did not open from another device.
 
-Temperature, battery and Wi-Fi strength were only tested with fake devices and files. The names differ between laptops, so check them on the real one.
+Temperature, battery and Wi-Fi strength were only tested with fake devices and files. The names differ between laptops, so check them on the real one. How smoothly the logo turns there is also not known yet.
 
 ## Not there yet
 

@@ -81,7 +81,7 @@ To learn: how TCP protects data
 On the home server:
 
 ```
-cd ~/developer/homeserver
+cd ~/developer/server-dashboard
 git pull
 go build -o bin/home_agent ./cmd/home_agent
 ```
@@ -143,10 +143,9 @@ To learn: systemd, WebSocket
 
 A small program apart from the tunnel. It also works over the SSH that is there today, so it does not wait for the tunnel. How to start it is in the [README](../README.md), the details are in [Dashboard](04-dashboard.md).
 
-It only shows things for now. Buttons that control the server can be decided later.
-
 - [x] Server state: IP, SSH, CPU, memory, disk, temperature, battery
 - [x] Work state: `tmux`, processes
+- [x] Tabs, a filter for processes and signals on the laptop screen
 - [x] Run it on the real home server
 - [ ] Check that temperature, battery and Wi-Fi strength are right
 - [x] Check that it appears on the screen when the laptop starts (`systemd`)

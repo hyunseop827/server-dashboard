@@ -2,7 +2,7 @@
 
 Shows the state of my home server, an old laptop with Debian 13: CPU, memory, disk, temperature, battery, network, SSH, tmux and processes.
 
-- **On the laptop screen**: appears at boot, without logging in.
+- **On the laptop screen**: appears at boot, without logging in. The keyboard can also filter processes and send signals to them.
 - **In a browser on the Mac**: over SSH.
 
 ## Install
@@ -11,8 +11,8 @@ On the server:
 
 ```sh
 sudo apt install git golang tmux
-git clone git@github.com:hyunseop827/server-dashboard.git ~/developer/homeserver
-cd ~/developer/homeserver
+git clone git@github.com:hyunseop827/server-dashboard.git ~/developer/server-dashboard
+cd ~/developer/server-dashboard
 go build -o bin/dashboard ./cmd/dashboard
 ```
 
@@ -31,13 +31,13 @@ With another account or folder, change these two lines in the file first:
 
 ```ini
 User=hyunseop
-ExecStart=/home/hyunseop/developer/homeserver/bin/dashboard -screen
+ExecStart=/home/hyunseop/developer/server-dashboard/bin/dashboard -screen
 ```
 
 ## Update
 
 ```sh
-cd ~/developer/homeserver
+cd ~/developer/server-dashboard
 git pull
 go build -o bin/dashboard ./cmd/dashboard
 sudo systemctl restart dashboard
@@ -50,13 +50,31 @@ sudo cp systemd/dashboard.service /etc/systemd/system/
 sudo systemctl daemon-reload
 ```
 
-## View
+## View on the laptop
 
-- **Laptop**: `Ctrl+Alt+F2` for a login prompt, `Ctrl+Alt+F1` for the dashboard.
-- **Mac**: keep this running and open <http://localhost:8080>.
+| Key | What it does |
+|---|---|
+| `1` `2` `3` | System, Sessions (SSH and tmux), Processes |
+| `↑` `↓` | choose a process |
+| `k` | send a signal to it. It asks again before it sends anything |
+| `/` | filter by command, account or PID. `Enter` when done, `Esc` to clear |
+| `s` | sort by CPU or by memory |
+| `Ctrl+Alt+F2` | login prompt. `Ctrl+Alt+F1` goes back to the dashboard |
+
+Nobody has to log in first, so anyone at the laptop can end the programs of `hyunseop`, but not those of other accounts such as root.
+
+## View on the Mac
+
+In the browser: keep this running and open <http://localhost:8080>.
 
 ```sh
 ssh -L 8080:127.0.0.1:8080 hyunseop@192.168.0.10
+```
+
+In the terminal: the same screen and keys as on the laptop. `Ctrl+C` closes it.
+
+```sh
+ssh -t hyunseop@192.168.0.10 developer/server-dashboard/bin/dashboard -screen -port 0
 ```
 
 ## Commands

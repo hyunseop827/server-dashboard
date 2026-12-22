@@ -47,29 +47,33 @@ func newCanvas(width, height int, console bool) *canvas {
 
 func (c *canvas) all() area { return area{c, 0, 0, c.width, c.height} }
 
-// encode turns the board into the text that is sent to the terminal.
+// encode turns the board into the text that is sent to the terminal. If the last board is given,
+// only the letters that have changed are sent.
 // What starts with ESC (\x1b) is not shown. It tells the terminal to move the cursor or change color.
-func (c *canvas) encode() string {
+func (c *canvas) encode(last *canvas) string {
 	var b strings.Builder
-	b.WriteString("\x1b[?25l") // hide the cursor
-	if c.console {
-		for i, rgb := range palette {
-			fmt.Fprintf(&b, "\x1b]P%x%06x", i, rgb) // the real color of each color number
+	if last == nil {
+		b.WriteString("\x1b[?25l") // hide the cursor
+		if c.console {
+			for i, rgb := range palette {
+				fmt.Fprintf(&b, "\x1b]P%x%06x", i, rgb) // the real color of each color number
+			}
 		}
 	}
-	for y := range c.height {
-		fmt.Fprintf(&b, "\x1b[%d;1H", y+1) // go to the start of the next row
-		now := color(255)
-		for _, cell := range c.cells[y*c.width : (y+1)*c.width] {
-			if cell.char == 0 {
-				continue
-			}
-			if cell.color != now {
-				now = cell.color
-				b.WriteString(c.colorCode(now))
-			}
-			b.WriteRune(cell.char)
+	next, now := -1, color(255) // where the cursor is and the color it writes in
+	for i, cell := range c.cells {
+		if cell.char == 0 || last != nil && cell == last.cells[i] {
+			continue
 		}
+		if i != next || i%c.width == 0 {
+			fmt.Fprintf(&b, "\x1b[%d;%dH", i/c.width+1, i%c.width+1)
+		}
+		if cell.color != now {
+			now = cell.color
+			b.WriteString(c.colorCode(now))
+		}
+		b.WriteRune(cell.char)
+		next = i + runeWidth(cell.char)
 	}
 	return b.String()
 }
@@ -136,6 +140,27 @@ func (a area) put(x, y int, color color, text string) int {
 // right writes text at the right edge.
 func (a area) right(y int, color color, text string) {
 	a.put(max(0, a.width-width(a.clean(text))), y, color, text)
+}
+
+// mark colors the background of a row.
+func (a area) mark(y int, color color) {
+	if y < 0 || y >= a.height {
+		return
+	}
+	start := (a.y+y)*a.canvas.width + a.x
+	for i := range a.width {
+		a.cells[start+i].color = color + filled
+	}
+}
+
+// window clears a place in the middle, to draw something on top of the rest.
+func (a area) window(width, height int) area {
+	width, height = min(width, a.width), min(height, a.height)
+	w := area{a.canvas, a.x + (a.width-width)/2, a.y + (a.height-height)/2, width, height}
+	for y := range height {
+		w.put(0, y, white, strings.Repeat(" ", width))
+	}
+	return w
 }
 
 // box draws a border with a title and returns the inside. note is written on the right of the border.

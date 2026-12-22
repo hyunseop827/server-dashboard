@@ -65,7 +65,7 @@ systemd/            settings that start programs at boot
 docs/               design documents
 ```
 
-The code is written on the Mac and pushed to GitHub. Programs for the home server are built there, in `~/developer/homeserver`.
+The code is written on the Mac and pushed to GitHub. Programs for the home server are built there, in `~/developer/server-dashboard`.
 
 ## Decisions
 
