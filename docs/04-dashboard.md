@@ -37,6 +37,7 @@ It reads the state every 2 seconds, and right after something was ended. The lap
 | `cmd/dashboard/main.go` | Starts everything, web server |
 | `cmd/dashboard/web/` | The web page (HTML, CSS, JavaScript). It is built into the program |
 | `systemd/dashboard.service` | Starts it at boot |
+| `sudoers.d/dashboard` | Allows `poweroff` and `reboot` without a password |
 
 ## Where the numbers come from
 
@@ -75,7 +76,7 @@ Linux shows its state as files. The commands on the right show the same values t
 | Web page only on `127.0.0.1` | It shows every running command, so only people who can log in with SSH should see it |
 | Only answer to `localhost` | Stops other websites from reading it through the browser of the Mac |
 | Run as a normal account | Everything it needs can be read without root. It also means that signals only reach the programs of `hyunseop`, because nobody has to log in to use the keyboard |
-| `sudo` only for `poweroff` and `reboot` | These two need root. A rule in `/etc/sudoers.d/dashboard` allows them without a password, so the dashboard can stay a normal account. Someone at the laptop could also press its power button |
+| `sudo` only for `poweroff` and `reboot` | These two need root. The rule in `sudoers.d/dashboard` allows them without a password, so the dashboard can stay a normal account. Someone at the laptop could also press its power button |
 | Nothing is chosen at first, and the first button is `back` or `no` | One wrong key must not end anything |
 | Ending things only from the laptop screen | The web page stays without any way to change the server |
 | Closing SSH with TERM to its `sshd` process | bash ignores TERM. `sshd` closes the connection, and then the programs in it end too. This process runs as the account that logged in, so root is not needed |

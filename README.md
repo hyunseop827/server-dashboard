@@ -36,13 +36,13 @@ ExecStart=/home/hyunseop/developer/server-dashboard/bin/dashboard -screen
 
 ## Allow poweroff and reboot
 
-Tab `0` runs `sudo poweroff` and `sudo reboot`, but it cannot type a password. So allow these two commands without one:
+Tab `0` runs `sudo poweroff` and `sudo reboot`, but it cannot type a password. `sudoers.d/dashboard` is a rule that allows these two without one. Copy it to where sudo looks:
 
 ```sh
-echo "hyunseop ALL=(root) NOPASSWD: /usr/sbin/poweroff, /usr/sbin/reboot" | sudo install -m 440 /dev/stdin /etc/sudoers.d/dashboard
+sudo install -m 440 sudoers.d/dashboard /etc/sudoers.d/
 ```
 
-This goes for every program of `hyunseop`. To undo it: `sudo rm /etc/sudoers.d/dashboard`
+This goes for every program of `hyunseop`. With another account, change the name in the file first. To undo it: `sudo rm /etc/sudoers.d/dashboard`
 
 ## Update
 
