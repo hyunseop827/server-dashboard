@@ -1,50 +1,60 @@
 # server-dashboard
 
-Shows the state of my home server, an old laptop with Debian 13: CPU, memory, disk, temperature, battery, network, SSH, tmux and processes.
+Shows the state of my home server, an old laptop with Debian 13, on its own screen. systemd starts it at boot, so it is there without logging in. It is one program, written in Go without other libraries.
 
-- **On the laptop screen**: appears at boot, without logging in. The keyboard can also end SSH connections, tmux sessions and processes, and turn the server off.
-- **In a browser on the Mac**: over SSH.
+![Tab 1 with example values](docs/images/system.gif)
 
-How it works, and why it is made this way: [docs/dashboard.md](docs/dashboard.md)
+| `2` Sessions | `3` Processes | `0` Power |
+|---|---|---|
+| ![Tab 2 with example values](docs/images/sessions.png) | ![Tab 3 with example values](docs/images/processes.png) | ![Tab 0](docs/images/power.png) |
+
+- **System**: CPU, memory, disk, battery, temperature and network
+- **Sessions**: who is connected with SSH and what runs in tmux. `Enter` shows more, `k` ends one
+- **Processes**: what is running, like `htop`, with a filter, sorting and signals
+- **Power**: `poweroff` and `reboot`
+
+Nobody has to log in to use the keys, so anyone at the laptop can. All keys, how to see it on another computer, and how it works: [docs/dashboard.md](docs/dashboard.md)
 
 ## Install
 
-On the server:
+On the server, with Debian 13 or another Linux that has systemd and Go 1.24.
+
+### 1. Install Git, Go and tmux
 
 ```sh
 sudo apt install git golang tmux
-git clone git@github.com:hyunseop827/server-dashboard.git ~/developer/server-dashboard
+```
+
+### 2. Download and build
+
+```sh
+git clone https://github.com/hyunseop827/server-dashboard.git ~/developer/server-dashboard
 cd ~/developer/server-dashboard
 go build -o bin/dashboard ./cmd/dashboard
 ```
 
-## Start at boot (systemd)
-
-`systemd/dashboard.service` tells systemd which program to start. Copy it to where systemd looks, and turn it on:
+Steps 3 and 4 use the files in `setup/`. They are written for the account `hyunseop`, so put in your own:
 
 ```sh
-sudo cp systemd/dashboard.service /etc/systemd/system/
+sed -i "s/hyunseop/$USER/g" setup/*
+```
+
+### 3. Start it at boot
+
+```sh
+sudo cp setup/dashboard.service /etc/systemd/system/
 sudo systemctl enable --now dashboard
 ```
 
-`enable` starts it at every boot, and `--now` also starts it right away.
+The dashboard is now on the screen, in place of the login prompt. To log in there, press `Ctrl+Alt+F2`. `Ctrl+Alt+F1` goes back.
 
-With another account or folder, change these two lines in the file first:
-
-```ini
-User=hyunseop
-ExecStart=/home/hyunseop/developer/server-dashboard/bin/dashboard -screen
-```
-
-## Allow poweroff and reboot
-
-Tab `0` runs `sudo poweroff` and `sudo reboot`, but it cannot type a password. `sudoers.d/dashboard` is a rule that allows these two without one. Copy it to where sudo looks:
+### 4. Allow poweroff and reboot
 
 ```sh
-sudo install -m 440 sudoers.d/dashboard /etc/sudoers.d/
+sudo install -m 440 setup/sudoers /etc/sudoers.d/dashboard
 ```
 
-This goes for every program of `hyunseop`. With another account, change the name in the file first. To undo it: `sudo rm /etc/sudoers.d/dashboard`
+Tab `0` needs this, because it cannot type a password for `sudo`. It allows every program of your account to run these two commands without one.
 
 ## Update
 
@@ -55,47 +65,4 @@ go build -o bin/dashboard ./cmd/dashboard
 sudo systemctl restart dashboard
 ```
 
-If `systemd/dashboard.service` has changed, do this before the restart:
-
-```sh
-sudo cp systemd/dashboard.service /etc/systemd/system/
-sudo systemctl daemon-reload
-```
-
-## View on the laptop
-
-| Key | What it does |
-|---|---|
-| `1` `2` `3` | System, Sessions (SSH and tmux), Processes |
-| `0` | Power: `↓` chooses `poweroff`, and then `→` chooses `reboot`. `Enter` asks again first |
-| `↑` `↓` | choose a logo, a session or a process |
-| `←` `→` | go to the other side of tab 2 or 0, or to the other button of a window |
-| `Enter` | show more about the session or process, or press the button |
-| `k` | kill the session, or send a signal to the process. It asks again first |
-| `/` | filter processes by command, account or PID. `Enter` when done, `Esc` to clear |
-| `s` | sort processes by CPU, memory or PID |
-| `Ctrl+Alt+F2` | login prompt. `Ctrl+Alt+F1` goes back to the dashboard |
-
-Nobody has to log in first, so anyone at the laptop can turn it off, and end the sessions and programs of `hyunseop`, but not those of other accounts such as root.
-
-## View on the Mac
-
-In the browser: keep this running and open <http://localhost:8080>.
-
-```sh
-ssh -L 8080:127.0.0.1:8080 hyunseop@192.168.0.10
-```
-
-In the terminal: the same screen and keys as on the laptop. `Ctrl+C` closes it.
-
-```sh
-ssh -t hyunseop@192.168.0.10 developer/server-dashboard/bin/dashboard -screen -port 0
-```
-
-## Commands
-
-| To | Run |
-|---|---|
-| see if it is running | `systemctl status dashboard` |
-| read its messages | `sudo journalctl -u dashboard` |
-| turn it off and get the login prompt back | `sudo systemctl disable --now dashboard`, then `sudo systemctl start getty@tty1` |
+If `setup/dashboard.service` has changed, do step 3 again before the restart.

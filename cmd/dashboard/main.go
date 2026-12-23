@@ -5,7 +5,7 @@
 //   - Browser on the Mac: forward the port with SSH and open http://localhost:8080. This page only
 //     shows things and cannot change anything.
 //
-// Normally systemd starts it at boot (systemd/dashboard.service).
+// Normally systemd starts it at boot (setup/dashboard.service).
 package main
 
 import (
