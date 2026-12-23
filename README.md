@@ -5,6 +5,8 @@ Shows the state of my home server, an old laptop with Debian 13: CPU, memory, di
 - **On the laptop screen**: appears at boot, without logging in. The keyboard can also end SSH connections, tmux sessions and processes, and turn the server off.
 - **In a browser on the Mac**: over SSH.
 
+How it works, and why it is made this way: [docs/dashboard.md](docs/dashboard.md)
+
 ## Install
 
 On the server:

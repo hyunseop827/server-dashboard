@@ -49,7 +49,7 @@ func readFailedServices() []string {
 
 // parseFailedServices picks the name of the service from each line.
 //
-//	home_agent.service loaded failed failed Home agent
+//	nginx.service loaded failed failed A web server
 func parseFailedServices(out string) []string {
 	var names []string
 	for line := range strings.Lines(out) {

@@ -10,7 +10,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"homeserver/internal/status"
+	"server-dashboard/internal/status"
 )
 
 // Their keys are 1, 2, 3 and 0.

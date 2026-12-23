@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"homeserver/internal/status"
+	"server-dashboard/internal/status"
 )
 
 // fact is one line of the window about a session or a process. Without a name it belongs to the line above.

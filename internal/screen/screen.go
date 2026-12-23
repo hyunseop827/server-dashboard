@@ -23,7 +23,7 @@ import (
 	"time"
 	"unsafe"
 
-	"homeserver/internal/status"
+	"server-dashboard/internal/status"
 )
 
 const (

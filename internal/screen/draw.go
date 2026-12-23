@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"homeserver/internal/status"
+	"server-dashboard/internal/status"
 )
 
 // draw draws the whole screen: the state and the tabs on top, and the open tab below.

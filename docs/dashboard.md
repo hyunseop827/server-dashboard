@@ -7,8 +7,6 @@ Shows the state of the home server in two places.
 
 How to install, update and use it is in the [README](../README.md).
 
-Status: version 3 (2026-12-22). It starts by itself on the real laptop.
-
 ## What the state means
 
 | State | Meaning |
@@ -106,7 +104,3 @@ With version 1, on a test Linux:
 - `192.168.0.10:8080` did not open from another device.
 
 Temperature, battery and Wi-Fi strength were only tested with fake devices and files. The names differ between laptops, so check them on the real one. How smoothly the logo turns there is also not known yet.
-
-## Not there yet
-
-Outside IP, and the state of the tunnel (direct or relayed, speed). The tunnel is a separate project, and only its program will know them.

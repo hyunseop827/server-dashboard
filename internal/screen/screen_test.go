@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"homeserver/internal/status"
+	"server-dashboard/internal/status"
 )
 
 // korean is two letters that the console cannot show. Each takes up two cells.
@@ -32,7 +32,7 @@ func sample() status.Status {
 		},
 		SSH: []status.SSH{{PID: 812, From: "192.168.0.8", Command: "/usr/bin/vim " + korean + ".md"}, {From: "192.168.0.8"}},
 		Tmux: []status.TmuxSession{{Name: "agent", Attached: true, Panes: []status.TmuxPane{
-			{Command: "claude", Title: "✳ Build the tunnel"}, {Command: "bash"},
+			{Command: "claude", Title: "✳ Fix the tests"}, {Command: "bash"},
 		}}},
 		Processes: []status.Process{
 			{PID: 1, User: "root", Memory: 3, Command: "/sbin/init"},
@@ -123,12 +123,12 @@ func TestConsoleLetters(t *testing.T) {
 func TestState(t *testing.T) {
 	online, broken, offline := sample(), sample(), sample()
 	online.Battery.PluggedIn = true
-	broken.Problems = []string{"service failed: home_agent"}
+	broken.Problems = []string{"service failed: nginx"}
 	offline.Network = []status.Interface{{Name: "wlo1", Kind: "wifi"}}
 	for want, s := range map[string]status.Status{
-		"debianserver   ONLINE  (AC)  ":                                 online,
-		"debianserver   ERROR  (battery)  service failed: home_agent  ": broken,
-		"debianserver   OFFLINE  (battery)  ":                           offline,
+		"debianserver   ONLINE  (AC)  ":                            online,
+		"debianserver   ERROR  (battery)  service failed: nginx  ": broken,
+		"debianserver   OFFLINE  (battery)  ":                      offline,
 	} {
 		line := drawText(view{}, s, 120, 33)[0]
 		if !strings.Contains(line, want) || !strings.Contains(line, "   uptime: 3d 4h   ") {

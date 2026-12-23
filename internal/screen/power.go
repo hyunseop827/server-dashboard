@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"homeserver/internal/status"
+	"server-dashboard/internal/status"
 )
 
 // powers are the two sides of tab 0. The files of the signs are like those of the logos.

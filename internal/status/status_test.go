@@ -255,13 +255,13 @@ func TestListProcesses(t *testing.T) {
 }
 
 func TestParseTmux(t *testing.T) {
-	out := "agent\t1\t100\t0:claude\tclaude\t✳ Build the tunnel\t/home/me/a b\t200\t$2\t41\n" +
+	out := "agent\t1\t100\t0:claude\tclaude\t✳ Fix the tests\t/home/me/a b\t200\t$2\t41\n" +
 		"agent\t1\t100\t0:claude\tbash\tserver\t/home/me\t200\t$2\t41\n" + // the name of the computer means that nobody set a title
 		"build\t0\t150\t0:make\tmake\t\t/tmp\t160\t$0\t43\n" +
 		"a strange line\n"
 	check(t, "tmux", parseTmux(out, "server"), []TmuxSession{
 		{ID: "$2", Name: "agent", Attached: true, Created: 100, Panes: []TmuxPane{
-			{PID: 41, Window: "0:claude", Command: "claude", Title: "✳ Build the tunnel", Path: "/home/me/a b", Active: 200},
+			{PID: 41, Window: "0:claude", Command: "claude", Title: "✳ Fix the tests", Path: "/home/me/a b", Active: 200},
 			{PID: 41, Window: "0:claude", Command: "bash", Path: "/home/me", Active: 200},
 		}},
 		{ID: "$0", Name: "build", Created: 150, Panes: []TmuxPane{
@@ -317,11 +317,11 @@ func TestProblems(t *testing.T) {
 }
 
 func TestFailedServices(t *testing.T) {
-	out := "home_agent.service loaded failed failed Home agent\nuser@1000.service loaded failed failed User Manager\n"
+	out := "nginx.service loaded failed failed A web server\nuser@1000.service loaded failed failed User Manager\n"
 	names := parseFailedServices(out)
-	check(t, "names", names, []string{"home_agent", "user@1000"})
+	check(t, "names", names, []string{"nginx", "user@1000"})
 	check(t, "none", len(parseFailedServices("")), 0)
-	check(t, "message", findProblems(&Status{}, names[:1]), []string{"service failed: home_agent"})
+	check(t, "message", findProblems(&Status{}, names[:1]), []string{"service failed: nginx"})
 }
 
 // Empty lists must be sent as []. With null, the web page would stop drawing.

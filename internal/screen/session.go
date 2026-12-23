@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"homeserver/internal/status"
+	"server-dashboard/internal/status"
 )
 
 // session is what can be chosen on tab 2: an SSH connection or a tmux session.

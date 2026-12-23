@@ -25,8 +25,8 @@ import (
 	"syscall"
 	"time"
 
-	"homeserver/internal/screen"
-	"homeserver/internal/status"
+	"server-dashboard/internal/screen"
+	"server-dashboard/internal/status"
 )
 
 // The web folder is inside the program, so build again after changing the page.

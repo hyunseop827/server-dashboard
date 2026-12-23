@@ -6,7 +6,7 @@ import (
 	"os"
 	"syscall"
 
-	"homeserver/internal/status"
+	"server-dashboard/internal/status"
 )
 
 type signal struct {

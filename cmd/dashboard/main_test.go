@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"homeserver/internal/status"
+	"server-dashboard/internal/status"
 )
 
 func get(host, path string) *httptest.ResponseRecorder {
