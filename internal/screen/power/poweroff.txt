@@ -1,0 +1,21 @@
+$1=white $2=red side=white
+             $2____
+             $2JMMC
+      $1_u_    $2JMMC    $1_c_
+    $1_UMMM-   $2JMMC   $1:MMMU,
+   $1;MMM^     $2JMMC     $1^MMML
+  $1.MMM"      $2JMMC      $1"MMM,
+  $1JMMF       $2JMMC       $17MMC
+  $1OMML       $2777T       $1:MMM
+  $17MML                  jMMC
+  $1'MMM,                _MMM'
+   $1"MMML              jMMM"
+    $1'7MMMu_        _uMMMO"
+      $1"7MMMMUccccUMMMM7"
+         $1"777MMMMO7^"
+
+                         $2    __  __$1
+ _ __  _____ __ _____ _ _$2 ___ / _|/ _|$1
+| '_ \/ _ \ V  V / -_) '_$2/ _ \  _|  _|$1
+| .__/\___/\_/\_/\___|_| $2\___/_| |_|$1
+|_|

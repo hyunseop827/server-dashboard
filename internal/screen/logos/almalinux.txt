@@ -1,4 +1,4 @@
-$1=red $2=orange $3=blue $4=green $5=blue side=white
+$1=red $2=yellow $3=blue $4=green $5=cyan side=white
 $1         'c:.
 $1        lkkkx, ..       $2..   ,cc,
 $1        okkkk:ckkx'  $2.lxkkx.okkkkd
@@ -20,7 +20,7 @@ $3       .....   $5.;dk:.   $5lkk.  $4:;,
                 ;kkkkl
                  ,od;
 
-      _
- __ _| |_ __  __ _
-/ _` | | '  \/ _` |
-\__,_|_|_|_|_\__,_|
+     $2 _
+$1 __ _$2| |$3_ __  $4__ _
+$1/ _` $2| |$3 '  \/$4 _` |
+$1\__,_$2|_|$3_|_|_\$4__,_|

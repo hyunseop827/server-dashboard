@@ -27,16 +27,21 @@ func draw(v view, s status.Status, now time.Time, width, height int, console boo
 		drawTmux(right, s.Tmux, v.session, now)
 		list := sessions(s)
 		if at := v.sessionAt(list); v.open && at >= 0 {
-			drawInfo(rest, v, list[at].title, list[at].facts)
+			drawInfo(rest, v, list[at].title, list[at].facts, "Kill it? Its processes end too.")
 		}
 	case processTab:
 		drawProcesses(rest, v, s.Processes)
 		if at := v.processAt(s.Processes); v.open && at >= 0 {
 			p := s.Processes[at]
-			drawInfo(rest, v, fmt.Sprintf("PROCESS %d", p.PID), aboutProcess(p, s))
+			drawInfo(rest, v, fmt.Sprintf("PROCESS %d", p.PID), aboutProcess(p, s), "")
 		}
 		if v.target != nil {
 			drawMenu(rest, v)
+		}
+	case powerTab:
+		drawPower(rest, v)
+		if v.open {
+			drawInfo(rest, v, strings.ToUpper(v.power), aboutPower(s), "Run sudo "+v.power+"? All of this ends.")
 		}
 	}
 	return c
@@ -80,29 +85,38 @@ func connected(cards []status.Interface) bool {
 }
 
 func drawTabs(a area, v view) {
+	a, _ = a.left(a.width - 1)
 	x := 1
 	for i, name := range tabs {
 		color := soft
 		if i == v.tab {
 			color = white + filled
 		}
-		x = a.put(x, 0, color, fmt.Sprintf(" %d %s ", i+1, name)) + 1
+		text := fmt.Sprintf(" %d %s ", (i+1)%len(tabs), name)
+		if i == powerTab { // on the right, away from the others
+			a.right(0, color, text)
+			a, _ = a.left(a.width - width(text) - 2)
+		} else {
+			x = a.put(x, 0, color, text) + 1
+		}
 	}
 	_, rest := a.left(x)
 	switch {
 	case v.open || v.target != nil: // the window says what to press
 	case v.tab == systemTab:
-		rest.right(0, soft, "↑↓ logo ")
-	case v.tab == sessionTab && v.message != "":
-		rest.right(0, white, v.message+" ")
-	case v.tab == sessionTab && v.session == "":
-		rest.right(0, soft, "↓ choose ")
+		rest.right(0, soft, "↑↓ logo")
+	case v.tab != processTab && v.message != "":
+		rest.right(0, white, v.message)
+	case v.tab == sessionTab && v.session == "", v.tab == powerTab && v.power == "":
+		rest.right(0, soft, "↓ choose")
 	case v.tab == sessionTab:
-		rest.right(0, soft, "←→↑↓ choose   Enter info   k kill ")
+		rest.right(0, soft, "←→↑↓ choose   Enter info   k kill")
+	case v.tab == powerTab:
+		rest.right(0, soft, "←→ choose   Enter press")
 	case v.chosen == 0:
-		rest.right(0, soft, "↓ choose   / filter   s sort ")
+		rest.right(0, soft, "↓ choose   / filter   s sort")
 	default:
-		rest.right(0, soft, "↑↓ choose   Enter info   k kill   / filter   s sort ")
+		rest.right(0, soft, "↑↓ choose   Enter info   k kill   / filter   s sort")
 	}
 }
 
@@ -111,8 +125,8 @@ func drawTabs(a area, v view) {
 func drawSystem(a area, v view, s status.Status, now time.Time) {
 	in := a.box("SYSTEM", "")
 	logo := logos[(ownLogo(s.Host.IDs)+v.logo)%len(logos)]
-	if left, right := in.left(len(logo.body[0]) + 8); right.width >= 45 {
-		drawLogo(left, logo, now)
+	if left, right := in.left(logoWidth + 8); right.width >= 45 {
+		drawLogo(left, logo, logoHeight, now)
 		in = right
 	}
 	rows := systemRows(s)
@@ -399,8 +413,8 @@ const (
 	infoWidth = 65 // cells for its value
 )
 
-// drawInfo draws the window about a session or a process.
-func drawInfo(a area, v view, title string, facts []fact) {
+// drawInfo draws a window that says more about something, with buttons. question is what it asks in the end.
+func drawInfo(a area, v view, title string, facts []fact, question string) {
 	in := a.window(infoName+infoWidth+4, max(14, len(facts)+4)).box(title, "")
 	lines, _ := in.top(in.height - 2)
 	for y, f := range facts {
@@ -412,7 +426,7 @@ func drawInfo(a area, v view, title string, facts []fact) {
 		lines.put(infoName, y, white, f.value)
 	}
 	if v.sure {
-		drawButtons(in, v, orange, "Kill it? Its processes end too.", "no", "yes")
+		drawButtons(in, v, orange, question, "no", "yes")
 	} else {
 		drawButtons(in, v, soft, "←→ choose   Enter press   Esc back", "back", "kill")
 	}

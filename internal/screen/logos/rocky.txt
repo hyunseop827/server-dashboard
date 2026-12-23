@@ -1,4 +1,4 @@
-$1=green side=white
+$1=green $2=white side=white
           __wgliliiligw_,
        _williiiiiiliilililw,
      _%iiiiiilililiiiiiiiiiii_
@@ -10,17 +10,17 @@ jliililiiilililiiili@`  ~ililiiiiiL
 iiiliiiiliiiiiiili>`      ~liililii
 liliiiliiilililii`         -9liiiil
 iiiiiliiliiiiii~             "4lili
-4ililiiiiilil~|      -w,       )4lf
--liiiiililiF'       _liig,       )'
- )iiiliii@`       _QIililig,
-  )iiii>`       .Qliliiiililw
-   )<>~       .mliiiiiliiiiiil,
+$14ililiiiiilil~|      $2-w,$1       )4lf
+$1-liiiiililiF'       $2_liig,$1       )'
+$1 )iiiliii@`       $2_QIililig,
+$1  )iiii>`       $2.Qliliiiililw
+$1   )<>~       $2.mliiiiiliiiiiil,
             _gllilililiililii~
            giliiiiiiiiiiiiT`
           -^~$ililili@~~'
 
              _
- _ _ ___  __| |___  _
-| '_/ _ \/ _| / / || |
-|_| \___/\__|_\_\\_, |
+$1 _ _$2 ___  __| |___  _
+$1| '_$2/ _ \/ _| / / || |
+$1|_|$2 \___/\__|_\_\\_, |
                  |__/

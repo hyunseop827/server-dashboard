@@ -3,20 +3,22 @@ package screen
 import (
 	"embed"
 	"math"
+	"path"
 	"slices"
 	"strings"
 	"time"
 )
 
-// Each file is a logo from https://github.com/fastfetch-cli/fastfetch, which allows this as long as
-// its LICENSE stays next to them. To add one, name it after the ID in /etc/os-release:
+// The logos are from https://github.com/fastfetch-cli/fastfetch, which allows this as long as its
+// LICENSE stays next to them. To add one, name the file after the ID in /etc/os-release. Use only
+// ASCII letters, and a second color for a small part of the logo and of the name:
 //
 //	$1=red $2=white side=red     the color after $1, the color after $2, and that of the sides
 //	        $2_,met$$$$$$gg.     the logo, where $$ is the letter $
 //	                             an empty line
 //	 __| |___| |__(_)__ _ _ _    the name
 //
-//go:embed logos/*.txt
+//go:embed logos/*.txt power/*.txt
 var logoFiles embed.FS
 
 const (
@@ -32,28 +34,44 @@ type logo struct {
 
 var logos = readLogos()
 
+// Each logo gets as much room as the biggest one. So when another one is chosen, nothing else moves.
+var logoWidth, logoHeight, nameHeight = biggest(logos)
+
+func biggest(logos []logo) (width, height, nameHeight int) {
+	for _, l := range logos {
+		width = max(width, len(l.body[0]), len(l.name[0]))
+		height = max(height, len(l.body))
+		nameHeight = max(nameHeight, len(l.name))
+	}
+	return width, height, nameHeight
+}
+
 func readLogos() []logo {
 	var logos []logo
 	files, _ := logoFiles.ReadDir("logos")
 	for _, file := range files {
-		data, _ := logoFiles.ReadFile("logos/" + file.Name())
-		text := strings.NewReplacer("$$", "$", "$1", "\x01", "$2", "\x02", "$3", "\x03", "$4", "\x04", "$5", "\x05").Replace(string(data))
-		head, text, _ := strings.Cut(text, "\n")
-		body, name, _ := strings.Cut(text, "\n\n")
-
-		colors := map[string]color{}
-		for _, field := range strings.Fields(head) {
-			key, name, _ := strings.Cut(field, "=")
-			colors[key] = color(slices.Index(colorNames, name))
-		}
-		logos = append(logos, logo{
-			id:   strings.TrimSuffix(file.Name(), ".txt"),
-			body: readArt(body, colors["\x01"], colors),
-			name: readArt(name, white, colors),
-			side: cell{mostUsed(body), colors["side"]},
-		})
+		logos = append(logos, readLogo("logos/"+file.Name()))
 	}
 	return logos
+}
+
+func readLogo(file string) logo {
+	data, _ := logoFiles.ReadFile(file)
+	text := strings.NewReplacer("$$", "$", "$1", "\x01", "$2", "\x02", "$3", "\x03", "$4", "\x04", "$5", "\x05").Replace(string(data))
+	head, text, _ := strings.Cut(text, "\n")
+	body, name, _ := strings.Cut(text, "\n\n")
+
+	colors := map[string]color{}
+	for _, field := range strings.Fields(head) {
+		key, name, _ := strings.Cut(field, "=")
+		colors[key] = color(slices.Index(colorNames, name))
+	}
+	return logo{
+		id:   strings.TrimSuffix(path.Base(file), ".txt"),
+		body: readArt(body, colors["\x01"], colors),
+		name: readArt(name, white, colors),
+		side: cell{mostUsed(body), colors["side"]},
+	}
 }
 
 // readArt returns the rows of letters with their colors, and makes them all equally long.
@@ -100,25 +118,26 @@ func ownLogo(ids []string) int {
 }
 
 // drawLogo draws a logo as it is turned at this moment, and the name below it if there is room.
+// height is the room for the logo without its name.
 // It turns like a door, so a letter never leaves its row.
-func drawLogo(a area, l logo, now time.Time) {
+func drawLogo(a area, l logo, height int, now time.Time) {
 	turn := 2 * math.Pi * float64(now.UnixMilli()%(turnTime*1000)) / (turnTime * 1000)
 	turn -= 0.75 * math.Sin(turn) // slower while the front can be read
-	name := l.name
-	if a.height < len(l.body)+1+len(name) {
-		name = nil
+	all, name := height+1+nameHeight, l.name
+	if a.height < all {
+		all, name = height, nil
 	}
-	_, a = a.top((a.height - len(l.body) - 1 - len(name)) / 2)
-	left := (a.width - len(l.body[0])) / 2
+	_, a = a.top((a.height - all) / 2)
+	top, left := (height-len(l.body))/2, (a.width-len(l.body[0]))/2
 	for y, row := range l.body {
 		for x := range a.width {
 			letter := l.see(row, float64(x-left), turn)
-			a.put(x, y, letter.color, string(letter.char))
+			a.put(x, top+y, letter.color, string(letter.char))
 		}
 	}
 	for y, row := range name {
 		for x, letter := range row {
-			a.put((a.width-len(row))/2+x, len(l.body)+1+y, letter.color, string(letter.char))
+			a.put((a.width-len(row))/2+x, height+1+y, letter.color, string(letter.char))
 		}
 	}
 }

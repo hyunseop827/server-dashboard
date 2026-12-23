@@ -1,21 +1,24 @@
-$1=green side=white
-██████████████████  ████████
-██████████████████  ████████
-██████████████████  ████████
-██████████████████  ████████
-████████            ████████
-████████  ████████  ████████
-████████  ████████  ████████
-████████  ████████  ████████
-████████  ████████  ████████
-████████  ████████  ████████
-████████  ████████  ████████
-████████  ████████  ████████
-████████  ████████  ████████
-████████  ████████  ████████
+$1=green $2=white side=white
+$1MMMMMMMMMMNNNNNNNNNmmm  mmmmmddddd
+$1MMMMMMMMNNNNNNNNNmmmmm  mmmddddddd
+$1MMMMMMNNNNNNNNNmmmmmmm  mddddddddd
+$1MMMMNNNNNNNNNmmmmmmmmm  ddddddddhh
+$1MMNNNNNNNNNmmmmmmmmmmd  ddddddhhhh
+$1NNNNNNNNNm              ddddhhhhhh
+$1NNNNNNNmmm  $2mmmmdddddd  $1ddhhhhhhhh
+$1NNNNNmmmmm  $2mmdddddddd  $1hhhhhhhhhy
+$1NNNmmmmmmm  $2dddddddddd  $1hhhhhhhyyy
+$1Nmmmmmmmmm  $2ddddddddhh  $1hhhhhyyyyy
+$1mmmmmmmmdd  $2ddddddhhhh  $1hhhyyyyyyy
+$1mmmmmmdddd  $2ddddhhhhhh  $1hyyyyyyyyy
+$1mmmmdddddd  $2dhhhhhhhhh  $1yyyyyyyyss
+$1mmdddddddd  $2hhhhhhhhhy  $1yyyyyyssss
+$1dddddddddh  $2hhhhhhhyyy  $1yyyyssssss
+$1dddddddhhh  $2hhhhhyyyyy  $1yyssssssss
+$1dddddhhhhh  $2hhhyyyyyyy  $1ssssssssss
 
-                  _
- _ __  __ _ _ _  (_)__ _ _ _ ___
+                  $1_$2
+ _ __  __ _ _ _  $1(_)$2__ _ _ _ ___
 | '  \/ _` | ' \ | / _` | '_/ _ \
 |_|_|_\__,_|_||_|/ \__,_|_| \___/
                |__/

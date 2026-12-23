@@ -5,6 +5,7 @@
 //	keys.go    what each key does
 //	session.go ends SSH connections and tmux sessions
 //	signal.go  sends signals to processes
+//	power.go   turns the server off or restarts it
 //	draw.go    what to draw and where
 //	info.go    what the window about a session or a process says
 //	logo.go    the logo that turns

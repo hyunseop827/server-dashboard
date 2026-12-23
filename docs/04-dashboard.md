@@ -2,7 +2,7 @@
 
 Shows the state of the home server in two places.
 
-- **Laptop screen**: appears instead of the login prompt when the laptop starts. The keyboard changes tabs, ends SSH connections and tmux sessions, filters processes and sends signals to them.
+- **Laptop screen**: appears instead of the login prompt when the laptop starts. The keyboard changes tabs, ends SSH connections and tmux sessions, filters processes and sends signals to them, and turns the server off or restarts it.
 - **Browser on the Mac**: over SSH. It only shows things.
 
 How to install, update and use it is in the [README](../README.md).
@@ -33,7 +33,7 @@ It reads the state every 2 seconds, and right after something was ended. The lap
 | Code | What it does |
 |---|---|
 | `internal/status/` | Reads the state, finds errors |
-| `internal/screen/` | Draws on the laptop screen, reads its keyboard, ends sessions and sends signals |
+| `internal/screen/` | Draws on the laptop screen, reads its keyboard, ends sessions, sends signals and runs `poweroff` and `reboot` |
 | `cmd/dashboard/main.go` | Starts everything, web server |
 | `cmd/dashboard/web/` | The web page (HTML, CSS, JavaScript). It is built into the program |
 | `systemd/dashboard.service` | Starts it at boot |
@@ -75,12 +75,14 @@ Linux shows its state as files. The commands on the right show the same values t
 | Web page only on `127.0.0.1` | It shows every running command, so only people who can log in with SSH should see it |
 | Only answer to `localhost` | Stops other websites from reading it through the browser of the Mac |
 | Run as a normal account | Everything it needs can be read without root. It also means that signals only reach the programs of `hyunseop`, because nobody has to log in to use the keyboard |
+| `sudo` only for `poweroff` and `reboot` | These two need root. A rule in `/etc/sudoers.d/dashboard` allows them without a password, so the dashboard can stay a normal account. Someone at the laptop could also press its power button |
 | Nothing is chosen at first, and the first button is `back` or `no` | One wrong key must not end anything |
 | Ending things only from the laptop screen | The web page stays without any way to change the server |
 | Closing SSH with TERM to its `sshd` process | bash ignores TERM. `sshd` closes the connection, and then the programs in it end too. This process runs as the account that logged in, so root is not needed |
 | Signal, PID and start time | Linux gives the PID of an ended process to a new one. So before sending, it checks that the start time is the same |
 | Its own code for the logo | `fetch` draws on the same terminal, so the two cannot run on one screen |
-| One file for each logo | The logos are from `fastfetch`, in `internal/screen/logos/`. Only the penguin was drawn bigger, and NixOS got letters that the font of the console has. At first the file with the ID from `/etc/os-release` is used, such as `debian.txt`. `internal/screen/logo.go` says how to add one |
+| One file for each logo | The logos are from `fastfetch`, in `internal/screen/logos/`. The penguin and Manjaro were drawn again in ASCII letters, NixOS got letters that the font of the console has, and each logo has a second color. At first the file with the ID from `/etc/os-release` is used, such as `debian.txt`. `internal/screen/logo.go` says how to add one |
+| The same room for every logo | When another one is chosen, the rest of the screen does not move |
 | Send only the letters that changed | The logo changes 15 times a second. The whole screen is sent once a second, to repair what kernel messages or a new font did to it |
 | No libraries | What comes with Go is enough |
 
@@ -93,6 +95,7 @@ In a virtual machine that was really booted (Ubuntu 25.10, systemd 257, Go 1.24)
 - `Ctrl+Alt+F2` gives a login prompt.
 - With the real keyboard: tabs, the filter, and signals. A program of `hyunseop` ended, and one of root was refused.
 - One SSH connection was killed while the others stayed open. The same with tmux sessions. With `no`, all of them stayed.
+- On tab 0, `poweroff` turned the machine off. `reboot` started it again, and the dashboard came back. With `no`, or without the rule for `sudo`, it kept running.
 - A new version can be built while it runs, and `restart` switches to it.
 
 With version 1, on a test Linux:

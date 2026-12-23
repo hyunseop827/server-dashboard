@@ -13,12 +13,14 @@ import (
 	"homeserver/internal/status"
 )
 
-var tabs = []string{"System", "Sessions", "Processes"}
+// Their keys are 1, 2, 3 and 0.
+var tabs = []string{"System", "Sessions", "Processes", "Power"}
 
 const (
 	systemTab = iota
 	sessionTab
 	processTab
+	powerTab
 )
 
 const (
@@ -43,6 +45,8 @@ type view struct {
 	typing bool   // letters go into the filter
 	chosen int    // PID of the chosen process, 0 for none
 
+	power string // "poweroff" or "reboot" is chosen, "" for none
+
 	target *status.Process // the process that gets the signal, nil while the signal menu is closed
 	signal int             // the chosen line of the menu
 
@@ -50,7 +54,7 @@ type view struct {
 	sure  bool // the window or the menu asks one more time, with the buttons no and yes
 	right bool // the button on the right is chosen
 
-	message string // what became of the last signal or session
+	message string // what became of the last thing that was done
 }
 
 // press does what a key stands for.
@@ -68,19 +72,22 @@ func (v *view) press(key string, s status.Status) {
 	case v.open && v.tab == sessionTab:
 		v.pressInSession(key, sessions(s))
 		return
+	case v.open && v.tab == powerTab:
+		v.pressInPower(key)
+		return
 	case v.open:
 		v.pressInProcess(key, v.list(s.Processes))
 		return
 	}
 
 	switch key {
-	case "1", "2", "3":
-		v.openTab(int(key[0] - '1'))
+	case "0", "1", "2", "3":
+		v.openTab(int(key[0]) - '1')
 	case "tab":
 		v.openTab(v.tab + 1)
 	case "left", "right":
-		if v.session != "" {
-			break // they go between SSH and tmux
+		if v.session != "" || v.power != "" {
+			break // they go between the two sides of the tab
 		} else if key == "left" {
 			v.openTab(v.tab - 1)
 		} else {
@@ -96,18 +103,23 @@ func (v *view) press(key string, s status.Status) {
 		v.pressInSessions(key, sessions(s))
 	case processTab:
 		v.pressInProcesses(key, v.list(s.Processes))
+	case powerTab:
+		v.pressInPower(key)
 	}
 }
 
 // openTab opens a tab. Nothing is chosen there until an arrow goes down into the list.
 func (v *view) openTab(n int) {
 	v.tab = (n + len(tabs)) % len(tabs)
-	v.session, v.chosen = "", 0
+	v.session, v.chosen, v.power = "", 0, ""
 }
 
-// update lets go of what was chosen when it is gone.
+// update lets go of the session or the process that was chosen when it is gone.
 func (v *view) update(s status.Status) {
-	if v.tab == sessionTab && v.sessionAt(sessions(s)) >= 0 || v.tab == processTab && v.processAt(v.list(s.Processes)) >= 0 {
+	switch {
+	case v.tab == powerTab,
+		v.tab == sessionTab && v.sessionAt(sessions(s)) >= 0,
+		v.tab == processTab && v.processAt(v.list(s.Processes)) >= 0:
 		return
 	}
 	if v.open {

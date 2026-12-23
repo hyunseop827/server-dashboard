@@ -6,7 +6,7 @@ import (
 	"unicode"
 )
 
-// color is the color of a letter. 0 to 7 are the color numbers of the Linux console.
+// color is the color of a letter. These are the color numbers of the Linux console, which has 16.
 // palette says what each one looks like.
 type color uint8
 
@@ -19,14 +19,18 @@ const (
 	gray                // borders and the empty part of bars
 	soft                // less important text
 	white               // normal text
+	yellow              // this one and the next ones are only for logos
+	cyan
+	purple
+	dim
 
-	filled color = 8 // add this to color the background instead of the letter
+	filled color = 16 // add this to color the background instead of the letter. Only for the first 8
 )
 
 // colorNames is how the files of the logos call them.
-var colorNames = []string{"black", "red", "green", "orange", "blue", "gray", "soft", "white"}
+var colorNames = []string{"black", "red", "green", "orange", "blue", "gray", "soft", "white", "yellow", "cyan", "purple", "dim"}
 
-var palette = [8]uint32{0x000000, 0xff5c5c, 0x2fcf57, 0xff9a1f, 0x4aa3ff, 0x4a4a4a, 0xa8a8a8, 0xf0f0f0}
+var palette = []uint32{0x000000, 0xff5c5c, 0x2fcf57, 0xff9a1f, 0x4aa3ff, 0x4a4a4a, 0xa8a8a8, 0xf0f0f0, 0xffcf33, 0x3cc8dc, 0xa895f5, 0x787878}
 
 type cell struct {
 	char  rune // 0 if the letter on the left takes up two cells
@@ -37,7 +41,7 @@ type cell struct {
 type canvas struct {
 	width, height int
 	cells         []cell // row by row, from the top left
-	console       bool   // on the Linux console, which has only 8 colors and no Korean letters
+	console       bool   // on the Linux console, which has only 16 colors and no Korean letters
 }
 
 func newCanvas(width, height int, console bool) *canvas {
@@ -87,7 +91,9 @@ func (c *canvas) colorCode(n color) string {
 		fill = ";7" // swap the colors of the letter and the background
 	}
 	n %= filled
-	if c.console {
+	if c.console && n > white {
+		return fmt.Sprintf("\x1b[0;9%dm", n-8)
+	} else if c.console {
 		return fmt.Sprintf("\x1b[0;3%d%sm", n, fill)
 	}
 	rgb := palette[n]
@@ -130,10 +136,11 @@ func (a area) put(x, y int, color color, text string) int {
 		text = cut(text, a.width-x)
 	}
 	for _, r := range text {
-		at := (a.y+y)*a.canvas.width + a.x + x
-		a.cells[at] = cell{r, color}
-		if runeWidth(r) == 2 {
-			a.cells[at+1] = cell{0, color}
+		if at := (a.y+y)*a.canvas.width + a.x + x; x >= 0 {
+			a.cells[at] = cell{r, color}
+			if runeWidth(r) == 2 {
+				a.cells[at+1] = cell{0, color}
+			}
 		}
 		x += runeWidth(r)
 	}

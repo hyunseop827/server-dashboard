@@ -1,16 +1,16 @@
-$1=blue $2=blue side=white
-                  -`
+$1=cyan $2=white side=white
+$2                  -`
                  .o+`
                 `ooo/
                `+oooo:
-              `+oooooo:
+$1              `+oooooo:
               -+oooooo+:
             `/:-:++oooo+:
            `/++++/+++++++:
           `/++++++++++++++:
-         `/+++o$2oooooooo$1oooo/`
-        ./$2ooosssso++osssssso$1+`
-$2       .oossssso-````/ossssss+`
+         `/+++ooooooooooooo/`
+        ./ooosssso++osssssso+`
+       .oossssso-````/ossssss+`
       -osssssso.      :ssssssso.
      :osssssss/        osssso+++.
     /ossssssss/        +ssssooo/-
@@ -20,6 +20,6 @@ $2       .oossssso-````/ossssss+`
 .`                                 `/
 
              _
- __ _ _ _ __| |_
-/ _` | '_/ _| ' \
-\__,_|_| \__|_||_|
+$1 __ _ $2_ _ __| |_
+$1/ _` |$2 '_/ _| ' \
+$1\__,_|$2_| \__|_||_|

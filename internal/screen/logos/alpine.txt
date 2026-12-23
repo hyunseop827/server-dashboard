@@ -1,16 +1,16 @@
-$1=blue side=white
+$1=blue $2=white side=white
        .hddddddddddddddddddddddh.
       :dddddddddddddddddddddddddd:
      /dddddddddddddddddddddddddddd/
     +dddddddddddddddddddddddddddddd+
   `sdddddddddddddddddddddddddddddddds`
  `ydddddddddddd++hdddddddddddddddddddy`
-.hddddddddddd+`  `+ddddh:-sdddddddddddh.
-hdddddddddd+`      `+y:    .sddddddddddh
-ddddddddh+`   `//`   `.`     -sddddddddd
-ddddddh+`   `/hddh/`   `:s-    -sddddddd
-ddddh+`   `/+/dddddh/`   `+s-    -sddddd
-ddd+`   `/o` :dddddddh/`   `oy-    .yddd
+.hddddddddddd+`$2MM$1`+ddddh:-sdddddddddddh.
+hdddddddddd+`$2MMMMMM$1`+y:$2MMMM$1.sddddddddddh
+ddddddddh+`$2MMM$1`//`$2MMM$1`.`$2MMMMM$1-sddddddddd
+ddddddh+`$2MMM$1`/hddh/`$2MMM$1`:s-$2MMMM$1-sddddddd
+ddddh+`$2MMM$1`/+/dddddh/`$2MMM$1`+s-$2MMMM$1-sddddd
+ddd+`$2MMM$1`/o`$2M$1:dddddddh/`$2MMM$1`oy-$2MMMM$1.yddd
 hdddyo+ohddyosdddddddddho+oydddy++ohdddh
 .hddddddddddddddddddddddddddddddddddddh.
  `yddddddddddddddddddddddddddddddddddy`
@@ -20,8 +20,8 @@ hdddyo+ohddyosdddddddddho+oydddy++ohdddh
       :dddddddddddddddddddddddddd:
        .hddddddddddddddddddddddh.
 
-      _      _
- __ _| |_ __(_)_ _  ___
+      _      $1_$2
+ __ _| |_ __$1(_)$2_ _  ___
 / _` | | '_ \ | ' \/ -_)
 \__,_|_| .__/_|_||_\___|
        |_|

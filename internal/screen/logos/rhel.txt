@@ -1,24 +1,24 @@
-$1=red side=white
+$1=red $2=white side=white
            .MMM..:MMMMMMM
           MMMMMMMMMMMMMMMMMM
           MMMMMMMMMMMMMMMMMMMM.
          MMMMMMMMMMMMMMMMMMMMMM
         ,MMMMMMMMMMMMMMMMMMMMMM:
         MMMMMMMMMMMMMMMMMMMMMMMM
-  .MMMM'  MMMMMMMMMMMMMMMMMMMMMM
- MMMMMM    `MMMMMMMMMMMMMMMMMMMM.
-MMMMMMMM      MMMMMMMMMMMMMMMMMM .
-MMMMMMMMM.       `MMMMMMMMMMMMM' MM.
-MMMMMMMMMMM.                     MMMM
-`MMMMMMMMMMMMM.                 ,MMMMM.
- `MMMMMMMMMMMMMMMMM.          ,MMMMMMMM.
+  .MMMM'$2oo$1MMMMMMMMMMMMMMMMMMMMMM
+ MMMMMM$2oooo$1`MMMMMMMMMMMMMMMMMMMM.
+MMMMMMMM$2oooooo$1MMMMMMMMMMMMMMMMMM$2o$1.
+MMMMMMMMM.$2ooooooo$1`MMMMMMMMMMMMM'$2o$1MM.
+MMMMMMMMMMM.$2ooooooooooooooooooooo$1MMMM
+`MMMMMMMMMMMMM.$2ooooooooooooooooo$1,MMMMM.
+ `MMMMMMMMMMMMMMMMM.$2oooooooooo$1,MMMMMMMM.
     MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM
       MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM:
          MMMMMMMMMMMMMMMMMMMMMMMMMMMMMM
             `MMMMMMMMMMMMMMMMMMMMMMMM:
                 ``MMMMMMMMMMMMMMMMM'
 
-            _   _         _
- _ _ ___ __| | | |_  __ _| |_
-| '_/ -_) _` | | ' \/ _` |  _|
-|_| \___\__,_| |_||_\__,_|\__|
+$1            _ $2  _         _
+$1 _ _ ___ __| |$2 | |_  __ _| |_
+$1| '_/ -_) _` |$2 | ' \/ _` |  _|
+$1|_| \___\__,_|$2 |_||_\__,_|\__|

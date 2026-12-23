@@ -1,6 +1,7 @@
 package screen
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"runtime"
@@ -69,8 +70,9 @@ func rows(c *canvas) []string {
 	return lines
 }
 
-// Every tab, the windows about a session and a process, the filter and the signal menu.
+// Every tab, the windows, the filter and the signal menu.
 var screens = [][]string{
+	{"0"}, {"0", "down", "right"}, {"0", "down", "enter", "right"},
 	{"1"}, {"2"}, {"2", "down", "enter"}, {"2", "pagedown", "k", "right"},
 	{"3", "down"}, {"3", "pagedown", "enter"}, {"3", "/", "s", "s"}, {"3", "/", "?"}, {"3", "down", "k", "down", "enter"},
 }
@@ -85,6 +87,11 @@ func TestAnySize(t *testing.T) {
 					c := draw(v, s, time.Now(), w, h, w%2 == 0)
 					if len(c.cells) != w*h {
 						t.Fatalf("%dx%d: drew %d cells", w, h, len(c.cells))
+					}
+					for y := 2; y < h && w >= 8 && h >= 4; y++ { // below the tabs there are always borders
+						if left, right := c.cells[y*w].char, c.cells[y*w+w-1].char; !strings.ContainsRune("│┌└", left) || !strings.ContainsRune("│┐┘", right) {
+							t.Fatalf("%v in %dx%d: %c and %c are on the borders of row %d", keys, w, h, left, right, y)
+						}
 					}
 				}
 			}
@@ -312,6 +319,68 @@ func TestAboutProcess(t *testing.T) {
 	}
 }
 
+// Instead of running a command as root, the tests write it down here. So they never turn a computer off.
+var asked string
+
+func init() {
+	asRoot = func(command string) (string, error) {
+		asked = command
+		return "", nil
+	}
+}
+
+func TestPower(t *testing.T) {
+	s := sample()
+	for _, c := range []struct{ keys, want string }{
+		{"0 enter right enter", ""}, // nothing is chosen
+		{"0 down enter enter", ""},  // no is the first button
+		{"0 down enter right left enter", ""},
+		{"0 down enter right esc enter", ""},
+		{"0 down enter right esc enter enter", ""},
+		{"0 down up enter right enter", ""},
+		{"0 down 0 enter right enter", ""},
+		{"0 down right 3 0 enter right enter", ""},
+		{"0 down enter k y", ""},
+		{"0 down enter right enter", "/usr/sbin/poweroff"},
+		{"0 down right enter right enter", "/usr/sbin/reboot"},
+		{"0 down right right left enter tab enter", "/usr/sbin/poweroff"},
+		{"3 right down right enter right enter", "/usr/sbin/reboot"}, // it is the tab after 3 and before 1
+		{"1 left down enter right enter", "/usr/sbin/poweroff"},
+	} {
+		asked = ""
+		v := press(s, strings.Fields(c.keys)...)
+		if v.update(s); asked != c.want || (v.message != "") != (c.want != "") {
+			t.Errorf("%s: ran %q and says %q, want %q", c.keys, asked, v.message, c.want)
+		}
+	}
+
+	defer func(old func(string) (string, error)) { asRoot = old }(asRoot)
+	asRoot = func(string) (string, error) { return "sudo: a password is required", errors.New("exit status 1") }
+	v := press(s, "0", "down", "enter", "right", "enter")
+	if row := drawText(v, s, 120, 33)[1]; !strings.Contains(row, " sudo: a password is required. See README.md   0 Power ") {
+		t.Error(row)
+	}
+}
+
+func TestAboutPower(t *testing.T) {
+	s := sample()
+	s.Time = time.Date(2026, 12, 22, 13, 0, 0, 0, time.Local)
+	since := fact{"Since", "2026-12-19 09:00, 3d 4h ago"}
+	if got, want := aboutPower(s), []fact{since, {"SSH", "192.168.0.8  vim " + korean + ".md"}, {"", "192.168.0.8  port forwarding"}, {"tmux", "agent  claude, bash"}}; !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	s.SSH, s.Tmux = nil, nil
+	if got, want := aboutPower(s), []fact{since, {"SSH", "nobody is connected"}, {"tmux", "no sessions"}}; !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	text := strings.Join(drawText(press(s, "0", "down", "right", "enter"), s, 120, 33), "\n")
+	for _, want := range []string{"─ POWEROFF ─", "─ REBOOT ─", "│ tmux       no sessions ", "Run sudo reboot? All of this ends.", "  no      yes  "} {
+		if !strings.Contains(text, want) {
+			t.Errorf("%q is not on the screen\n%s", want, text)
+		}
+	}
+}
+
 // Ends a real program, as if it were sshd, and a real tmux session. This test starts both.
 func TestEndSession(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil || runtime.GOOS != "linux" {
@@ -434,31 +503,61 @@ func TestSignals(t *testing.T) {
 	}
 }
 
-// At the start of a turn a logo looks exactly as in its file. At any other time there is also something to see.
+// Every logo is made of ASCII letters, and has a second color in it and in its name.
+// At the start of a turn it looks exactly as in its file. At any other time there is also something to see.
 func TestLogo(t *testing.T) {
-	for _, l := range logos {
-		width, height := max(len(l.body[0]), len(l.name[0])), len(l.body)+1+len(l.name)
-		if len(l.name[0]) > len(l.body[0])+8 || height > 29 {
-			t.Errorf("%s does not fit on the laptop screen", l.id)
+	list := slices.Clone(logos)
+	for _, p := range powers {
+		if p.sign.id != p.name {
+			t.Errorf("%s has the sign of %s", p.name, p.sign.id)
 		}
-		c := newCanvas(width, height, true)
-		drawLogo(c.all(), l, time.UnixMilli(0))
+		list = append(list, p.sign)
+	}
+	for _, l := range list {
+		height := len(l.body)
+		c := newCanvas(logoWidth, height+1+nameHeight, true)
+		drawLogo(c.all(), l, height, time.UnixMilli(0))
+		used := map[bool]map[color]bool{false: {}, true: {}} // the colors of the logo and of the name
 		for y, row := range append(append(slices.Clone(l.body), nil), l.name...) {
 			for x, want := range row {
-				got := c.cells[y*width+(width-len(row))/2+x]
-				if got.char != want.char || got.char != ' ' && got.color != want.color || !drawable(got.char) || got.color > white {
+				if got := c.cells[y*c.width+(c.width-len(row))/2+x]; got.char != want.char || got.char != ' ' && got.color != want.color {
 					t.Fatalf("%s, row %d, column %d: got %c in color %d, want %c in color %d", l.id, y, x, got.char, got.color, want.char, want.color)
+				}
+				if want.char < ' ' || want.char > '~' || int(want.color) >= len(palette) {
+					t.Fatalf("%s, row %d, column %d: %c in color %d", l.id, y, x, want.char, want.color)
+				}
+				if want.char != ' ' {
+					used[y > height][want.color] = true
 				}
 			}
 		}
+		if logo, name := len(used[false]), len(used[true]); logo < 2 || name < 2 {
+			t.Errorf("%s has %d colors, and its name %d", l.id, logo, name)
+		}
 		for i := range 100 {
-			c := newCanvas(width, len(l.body), true) // no room for the name
-			drawLogo(c.all(), l, time.UnixMilli(int64(i)*137))
+			c := newCanvas(logoWidth, height, true) // no room for the name
+			drawLogo(c.all(), l, height, time.UnixMilli(int64(i)*137))
 			for y, row := range rows(c) {
 				if strings.TrimSpace(row) == "" {
 					t.Errorf("%s: row %d of picture %d is empty", l.id, y, i)
 				}
 			}
+		}
+	}
+}
+
+// When another logo is chosen, only its own place changes, and every name starts in the same row.
+func TestLogoPlace(t *testing.T) {
+	first := draw(view{}, sample(), time.UnixMilli(0), 120, 33, true)
+	for n, l := range logos {
+		c := draw(view{logo: n}, sample(), time.UnixMilli(0), 120, 33, true)
+		for i, cell := range c.cells {
+			if inside := i%120 >= 2 && i%120 < 2+logoWidth+8 && i/120 >= 3 && i/120 < 32; !inside && cell != first.cells[i] {
+				t.Fatalf("%s changes row %d, column %d", l.id, i/120, i%120)
+			}
+		}
+		if row := string([]rune(rows(c)[2+1+1+logoHeight+1+1])[2 : 2+logoWidth+8]); strings.TrimSpace(row) == "" {
+			t.Errorf("the name of %s is not in its place", l.id)
 		}
 	}
 }

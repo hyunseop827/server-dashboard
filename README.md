@@ -2,7 +2,7 @@
 
 Shows the state of my home server, an old laptop with Debian 13: CPU, memory, disk, temperature, battery, network, SSH, tmux and processes.
 
-- **On the laptop screen**: appears at boot, without logging in. The keyboard can also end SSH connections, tmux sessions and processes.
+- **On the laptop screen**: appears at boot, without logging in. The keyboard can also end SSH connections, tmux sessions and processes, and turn the server off.
 - **In a browser on the Mac**: over SSH.
 
 ## Install
@@ -34,6 +34,16 @@ User=hyunseop
 ExecStart=/home/hyunseop/developer/server-dashboard/bin/dashboard -screen
 ```
 
+## Allow poweroff and reboot
+
+Tab `0` runs `sudo poweroff` and `sudo reboot`, but it cannot type a password. So allow these two commands without one:
+
+```sh
+echo "hyunseop ALL=(root) NOPASSWD: /usr/sbin/poweroff, /usr/sbin/reboot" | sudo install -m 440 /dev/stdin /etc/sudoers.d/dashboard
+```
+
+This goes for every program of `hyunseop`. To undo it: `sudo rm /etc/sudoers.d/dashboard`
+
 ## Update
 
 ```sh
@@ -55,15 +65,16 @@ sudo systemctl daemon-reload
 | Key | What it does |
 |---|---|
 | `1` `2` `3` | System, Sessions (SSH and tmux), Processes |
+| `0` | Power: `↓` chooses `poweroff`, and then `→` chooses `reboot`. `Enter` asks again first |
 | `↑` `↓` | choose a logo, a session or a process |
-| `←` `→` | go between SSH and tmux, or between the buttons of a window |
+| `←` `→` | go to the other side of tab 2 or 0, or to the other button of a window |
 | `Enter` | show more about the session or process, or press the button |
 | `k` | kill the session, or send a signal to the process. It asks again first |
 | `/` | filter processes by command, account or PID. `Enter` when done, `Esc` to clear |
 | `s` | sort processes by CPU, memory or PID |
 | `Ctrl+Alt+F2` | login prompt. `Ctrl+Alt+F1` goes back to the dashboard |
 
-Nobody has to log in first, so anyone at the laptop can end the sessions and programs of `hyunseop`, but not those of other accounts such as root.
+Nobody has to log in first, so anyone at the laptop can turn it off, and end the sessions and programs of `hyunseop`, but not those of other accounts such as root.
 
 ## View on the Mac
 
