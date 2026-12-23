@@ -402,7 +402,7 @@ func TestEndSession(t *testing.T) {
 		}
 	}
 	read := func() (status.Status, string) {
-		s := status.NewMonitor(22).Last()
+		s := status.NewMonitor().Last()
 		s.SSH = []status.SSH{{PID: program.Process.Pid, From: "192.168.0.8"}}
 		var names []string
 		for _, session := range s.Tmux {
@@ -459,7 +459,7 @@ func TestSignals(t *testing.T) {
 	}
 	defer program.Process.Kill()
 	find := func() status.Process {
-		list := status.NewMonitor(22).Last().Processes
+		list := status.NewMonitor().Last().Processes
 		i := slices.IndexFunc(list, func(p status.Process) bool { return p.PID == program.Process.Pid })
 		if i < 0 {
 			t.Fatal("sleep is not in the list")
@@ -601,7 +601,7 @@ func TestCut(t *testing.T) {
 func TestShortCommand(t *testing.T) {
 	for command, want := range map[string]string{
 		"/usr/bin/vim /tmp/notes.md": "vim /tmp/notes.md",
-		"./bin/dashboard -screen":    "dashboard -screen",
+		"./bin/server -v":            "server -v",
 		"sshd: /usr/sbin/sshd -D":    "sshd: /usr/sbin/sshd -D",
 		"[kworker/0:1-events]":       "[kworker/0:1-events]",
 	} {

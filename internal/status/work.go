@@ -105,14 +105,14 @@ func commandLine(proc string, p process) string {
 
 // Process is one running program.
 type Process struct {
-	PID     int     `json:"pid"`
-	User    string  `json:"user"`
-	State   string  `json:"state"` // see states
-	CPU     float64 `json:"cpu"`   // 100 is one full thread. It can go over 100 with several
-	Memory  uint64  `json:"memory"`
-	Seconds float64 `json:"seconds"` // seconds since it started
-	Command string  `json:"command"`
-	Parent  int     `json:"-"` // PID of the process that started it
+	PID     int
+	User    string
+	State   string  // see states
+	CPU     float64 // 100 is one full thread. It can go over 100 with several
+	Memory  uint64
+	Seconds float64 // seconds since it started
+	Command string
+	Parent  int // PID of the process that started it
 
 	started uint64
 }
@@ -131,7 +131,7 @@ var states = map[string]string{
 // listProcesses lists all processes, without the workers of the kernel that have nothing to do.
 func listProcesses(proc string, before, now counters, processes map[int]process, uptime float64) []Process {
 	elapsed := now.time.Sub(before.time)
-	list := []Process{}
+	var list []Process
 	for pid, p := range processes {
 		// A process that was not there last time started after that, so counting from 0 is right.
 		usage := rate(before.process[pid], p.ticks, elapsed) / hertz * 100
@@ -190,21 +190,21 @@ func owner(proc string, pid int) string {
 
 // TmuxSession is one tmux session. It keeps running when SSH disconnects.
 type TmuxSession struct {
-	ID       string     `json:"-"` // "$3". It stays the same when the session gets another name
-	Name     string     `json:"name"`
-	Attached bool       `json:"attached"` // someone is looking at it now
-	Created  int64      `json:"created"`  // Unix time (seconds)
-	Panes    []TmuxPane `json:"panes"`
+	ID       string // "$3". It stays the same when the session gets another name
+	Name     string
+	Attached bool  // someone is looking at it now
+	Created  int64 // Unix time (seconds)
+	Panes    []TmuxPane
 }
 
 // TmuxPane is one part of the screen inside a session.
 type TmuxPane struct {
-	PID     int    `json:"-"`       // the shell or program that it was opened with
-	Window  string `json:"window"`  // "0:bash"
-	Command string `json:"command"` // program running now
-	Title   string `json:"title"`   // title set by the program. Claude Code writes what it is doing here
-	Path    string `json:"path"`
-	Active  int64  `json:"active"` // when the screen last changed (Unix time, seconds)
+	PID     int    // the shell or program that it was opened with
+	Window  string // "0:bash"
+	Command string // program running now
+	Title   string // title set by the program. Claude Code writes what it is doing here
+	Path    string
+	Active  int64 // when the screen last changed (Unix time, seconds)
 }
 
 var tmuxFormat = strings.Join([]string{
@@ -220,14 +220,14 @@ func readTmux() []TmuxSession {
 	// Without -u, tabs and letters other than English can turn into _.
 	out, err := exec.CommandContext(ctx, "tmux", "-u", "list-panes", "-a", "-F", tmuxFormat).Output()
 	if err != nil {
-		return []TmuxSession{}
+		return nil
 	}
 	host, _ := os.Hostname()
 	return parseTmux(string(out), host)
 }
 
 func parseTmux(out, host string) []TmuxSession {
-	sessions := []TmuxSession{}
+	var sessions []TmuxSession
 	for line := range strings.Lines(out) {
 		f := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
 		if len(f) != 10 {

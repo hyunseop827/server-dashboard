@@ -10,7 +10,7 @@ After=getty@tty1.service
 [Service]
 # tmux and SSH sessions can only be read by the account that owns them, so do not run this as root.
 User=hyunseop
-ExecStart=/home/hyunseop/developer/server-dashboard/bin/dashboard -screen
+ExecStart=/home/hyunseop/developer/server-dashboard/bin/dashboard
 Restart=always
 RestartSec=3
 

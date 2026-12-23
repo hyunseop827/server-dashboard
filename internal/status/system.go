@@ -35,16 +35,15 @@ func toUint(s string) uint64 {
 
 // Host is the basic information about the server.
 type Host struct {
-	Name   string   `json:"name"`
-	OS     string   `json:"os"`
-	IDs    []string `json:"-"` // short name of the system, then of those it is made from: linuxmint, ubuntu, debian
-	Kernel string   `json:"kernel"`
-	Uptime float64  `json:"uptime"` // seconds since boot
+	Name   string
+	OS     string
+	IDs    []string // short name of the system, then of those it is made from: linuxmint, ubuntu, debian
+	Uptime float64  // seconds since boot
 }
 
 func readHost(uptime float64) Host {
 	name, _ := os.Hostname()
-	h := Host{Name: name, Kernel: readText("/proc/sys/kernel/osrelease"), Uptime: uptime}
+	h := Host{Name: name, Uptime: uptime}
 	release := map[string]string{}
 	for line := range strings.Lines(readText("/etc/os-release")) {
 		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
@@ -63,11 +62,11 @@ func readUptime(path string) float64 {
 
 // CPU is the state of the CPU.
 type CPU struct {
-	Model   string     `json:"model"`
-	Usage   float64    `json:"usage"`   // the whole CPU (%)
-	Threads []float64  `json:"threads"` // each thread (%)
-	GHz     float64    `json:"ghz"`     // speed now, 0 if unknown
-	Load    [3]float64 `json:"load"`    // average number of programs using or waiting for the CPU in 1, 5 and 15 minutes
+	Model   string
+	Usage   float64    // the whole CPU (%)
+	Threads []float64  // each thread (%)
+	GHz     float64    // speed now, 0 if unknown
+	Load    [3]float64 // average number of programs using or waiting for the CPU in 1, 5 and 15 minutes
 }
 
 type cpuTime struct {
@@ -99,7 +98,7 @@ func readCPUTimes(path string) []cpuTime {
 }
 
 func readCPU(before, now counters) CPU {
-	c := CPU{Threads: []float64{}}
+	var c CPU
 	for i, t := range now.cpu {
 		var usage float64
 		if i < len(before.cpu) && t.total > before.cpu[i].total && t.busy >= before.cpu[i].busy {
@@ -132,10 +131,10 @@ func readCPU(before, now counters) CPU {
 
 // Memory is in bytes.
 type Memory struct {
-	Total     uint64 `json:"total"`
-	Used      uint64 `json:"used"`
-	SwapTotal uint64 `json:"swapTotal"` // disk space that is used when memory runs out
-	SwapUsed  uint64 `json:"swapUsed"`
+	Total     uint64
+	Used      uint64
+	SwapTotal uint64 // disk space that is used when memory runs out
+	SwapUsed  uint64
 }
 
 // readMemory reads lines like "MemTotal:  16252928 kB".
@@ -158,9 +157,9 @@ func readMemory(path string) Memory {
 
 // Disk is one place to store files. The unit is bytes.
 type Disk struct {
-	Path string `json:"path"` // where it is mounted. / is the main disk
-	Used uint64 `json:"used"`
-	Free uint64 `json:"free"` // what a normal account can use
+	Path string // where it is mounted. / is the main disk
+	Used uint64
+	Free uint64 // what a normal account can use
 }
 
 // readDisks finds the main disk and the disks that were added later.
@@ -178,7 +177,7 @@ func readDisks(mounts string) []Disk {
 		devices[f[0]] = true
 	}
 
-	disks := []Disk{}
+	var disks []Disk
 	for _, path := range paths {
 		var fs syscall.Statfs_t
 		if err := syscall.Statfs(path, &fs); err != nil {
@@ -201,8 +200,8 @@ const (
 
 // Sensor is one thermometer.
 type Sensor struct {
-	Name string  `json:"name"`
-	Temp float64 `json:"temp"` // Celsius
+	Name string
+	Temp float64 // Celsius
 }
 
 // Hot tells if the part is so hot that it slows itself down or may break.
@@ -213,7 +212,7 @@ func (s Sensor) Hot() bool {
 // readSensors reads temperatures from /sys/class/hwmon.
 // Every part has a folder. Its name is in "name", its temperature (1/1000 degrees) in "temp1_input".
 func readSensors(dir string) []Sensor {
-	sensors := []Sensor{}
+	var sensors []Sensor
 	inputs, _ := filepath.Glob(filepath.Join(dir, "*", "temp*_input"))
 	for _, input := range inputs {
 		temp := readNumber(input) / 1000
@@ -264,11 +263,9 @@ func sensorOrder(name string) int {
 
 // Battery is the battery of the laptop.
 type Battery struct {
-	Percent   float64 `json:"percent"`
-	Status    string  `json:"status"`    // Charging, Discharging, Full, Not charging
-	PluggedIn bool    `json:"pluggedIn"` // the charger is connected
-	Health    float64 `json:"health"`    // how much it can still hold compared to a new one (%), 0 if unknown
-	Hours     float64 `json:"hours"`     // time left when unplugged, 0 if unknown
+	Percent   float64
+	PluggedIn bool    // the charger is connected
+	Hours     float64 // time left when unplugged, 0 if unknown
 }
 
 // readBattery reads /sys/class/power_supply. Every battery and charger has a folder.
@@ -284,19 +281,13 @@ func readBattery(dir string) *Battery {
 			if battery != nil || readText(supply, "scope") == "Device" { // the battery of something else, such as a wireless mouse
 				continue
 			}
-			battery = &Battery{
-				Percent: readNumber(supply, "capacity"),
-				Status:  readText(supply, "status"),
-			}
+			battery = &Battery{Percent: readNumber(supply, "capacity")}
 			// Some laptops report energy, others charge. The math is the same.
 			unit, speed := "energy", "power_now"
 			if readText(supply, "energy_full") == "" {
 				unit, speed = "charge", "current_now"
 			}
-			if design := readNumber(supply, unit+"_full_design"); design > 0 {
-				battery.Health = readNumber(supply, unit+"_full") / design * 100
-			}
-			if v := readNumber(supply, speed); v > 0 && battery.Status == "Discharging" {
+			if v := readNumber(supply, speed); v > 0 && readText(supply, "status") == "Discharging" {
 				battery.Hours = readNumber(supply, unit+"_now") / v
 			}
 		}

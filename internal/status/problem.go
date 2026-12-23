@@ -12,7 +12,7 @@ const failedInterval = 20 * time.Second // time between two questions about fail
 
 // findProblems lists what someone should look at. With at least one, the dashboard turns orange.
 func findProblems(s *Status, failed []string) []string {
-	problems := []string{}
+	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 
 	for _, name := range failed {

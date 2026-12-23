@@ -13,15 +13,14 @@ import (
 
 // Interface is one Wi-Fi card or LAN port.
 type Interface struct {
-	Name    string   `json:"name"`
-	Kind    string   `json:"kind"` // wifi, lan, virtual
-	Up      bool     `json:"up"`
-	IPs     []string `json:"ips"`
-	MAC     string   `json:"mac"`     // needed to give it a fixed IP in the router
-	Gateway string   `json:"gateway"` // address of the router behind this card
-	Signal  float64  `json:"signal"`  // Wi-Fi strength (dBm). Closer to 0 is stronger, 0 if unknown
-	Receive float64  `json:"receive"` // bytes received in a second
-	Send    float64  `json:"send"`    // bytes sent in a second
+	Name    string
+	Kind    string // wifi, lan, virtual
+	Up      bool
+	IPs     []string
+	Gateway string  // address of the router behind this card
+	Signal  float64 // Wi-Fi strength (dBm). Closer to 0 is stronger, 0 if unknown
+	Receive float64 // bytes received in a second
+	Send    float64 // bytes sent in a second
 }
 
 type traffic struct {
@@ -42,7 +41,7 @@ func readTraffic(dir string) map[string]traffic {
 }
 
 func readNetwork(before, now counters) []Interface {
-	list := []Interface{}
+	var list []Interface
 	gateways := readGateways("/proc/net/route")
 	signals := readSignals("/proc/net/wireless")
 	interfaces, _ := net.Interfaces()
@@ -54,8 +53,6 @@ func readNetwork(before, now counters) []Interface {
 			Name:    card.Name,
 			Kind:    interfaceKind("/sys/class/net", card.Name),
 			Up:      card.Flags&net.FlagRunning != 0,
-			IPs:     []string{},
-			MAC:     card.HardwareAddr.String(),
 			Gateway: gateways[card.Name],
 			Signal:  signals[card.Name],
 		}

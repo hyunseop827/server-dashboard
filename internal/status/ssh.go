@@ -11,16 +11,18 @@ import (
 	"strings"
 )
 
+const sshPort = 22 // the same as Port in /etc/ssh/sshd_config
+
 // SSH is one SSH connection that is open now.
 type SSH struct {
-	PID     int     `json:"-"`       // process of sshd that keeps the connection open, 0 if unknown
-	From    string  `json:"from"`    // IP of the device that connected
-	User    string  `json:"user"`    // account, "" if unknown
-	TTY     string  `json:"tty"`     // name of the terminal, "" for connections without a screen such as scp
-	Command string  `json:"command"` // program running now, "" if it only forwards a port
-	Waiting bool    `json:"waiting"` // the shell is waiting for a command
-	Seconds float64 `json:"seconds"` // seconds since it connected
-	Path    string  `json:"-"`       // folder of its shell, "" if unknown
+	PID     int     // process of sshd that keeps the connection open, 0 if unknown
+	From    string  // IP of the device that connected
+	User    string  // account, "" if unknown
+	TTY     string  // name of the terminal, "" for connections without a screen such as scp
+	Command string  // program running now, "" if it only forwards a port
+	Waiting bool    // the shell is waiting for a command
+	Seconds float64 // seconds since it connected
+	Path    string  // folder of its shell, "" if unknown
 }
 
 // readPeers finds everyone who is connected to a port of this computer.
@@ -61,7 +63,7 @@ func parseAddrPort(s string) (netip.AddrPort, error) {
 // sshd starts one program for each connection (usually bash) and tells it the other address in
 // the environment variable SSH_CONNECTION. Reading that variable shows which belongs to which.
 func findSSH(proc string, peers []netip.AddrPort, processes map[int]process, uptime float64) []SSH {
-	list := []SSH{}
+	var list []SSH
 	rest := slices.Clone(peers) // connections without a program so far
 	var hidden []SSH            // programs without a connection so far
 	parents := map[int]bool{}

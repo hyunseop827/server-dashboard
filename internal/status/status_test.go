@@ -1,12 +1,12 @@
 package status
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/netip"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -84,33 +84,31 @@ func TestSensors(t *testing.T) {
 
 func TestBattery(t *testing.T) {
 	plugged := makeFiles(t, map[string]string{
-		"AC/type":                 "Mains\n",
-		"AC/online":               "1\n",
-		"BAT0/type":               "Battery\n",
-		"BAT0/capacity":           "80\n",
-		"BAT0/status":             "Not charging\n",
-		"BAT0/energy_full":        "40000000\n",
-		"BAT0/energy_full_design": "50000000\n",
-		"BAT0/energy_now":         "32000000\n",
-		"BAT0/power_now":          "0\n",
-		"mouse/type":              "Battery\n",
-		"mouse/scope":             "Device\n",
-		"mouse/capacity":          "5\n",
+		"AC/type":          "Mains\n",
+		"AC/online":        "1\n",
+		"BAT0/type":        "Battery\n",
+		"BAT0/capacity":    "80\n",
+		"BAT0/status":      "Not charging\n",
+		"BAT0/energy_full": "40000000\n",
+		"BAT0/energy_now":  "32000000\n",
+		"BAT0/power_now":   "0\n",
+		"mouse/type":       "Battery\n",
+		"mouse/scope":      "Device\n",
+		"mouse/capacity":   "5\n",
 	})
-	check(t, "plugged in", readBattery(plugged), &Battery{Percent: 80, Status: "Not charging", PluggedIn: true, Health: 80})
+	check(t, "plugged in", readBattery(plugged), &Battery{Percent: 80, PluggedIn: true})
 
 	unplugged := makeFiles(t, map[string]string{
-		"ADP1/type":               "Mains\n",
-		"ADP1/online":             "0\n",
-		"BAT1/type":               "Battery\n",
-		"BAT1/capacity":           "50\n",
-		"BAT1/status":             "Discharging\n",
-		"BAT1/charge_full":        "4000000\n",
-		"BAT1/charge_full_design": "4000000\n",
-		"BAT1/charge_now":         "2000000\n",
-		"BAT1/current_now":        "1000000\n",
+		"ADP1/type":        "Mains\n",
+		"ADP1/online":      "0\n",
+		"BAT1/type":        "Battery\n",
+		"BAT1/capacity":    "50\n",
+		"BAT1/status":      "Discharging\n",
+		"BAT1/charge_full": "4000000\n",
+		"BAT1/charge_now":  "2000000\n",
+		"BAT1/current_now": "1000000\n",
 	})
-	check(t, "unplugged", readBattery(unplugged), &Battery{Percent: 50, Status: "Discharging", Health: 100, Hours: 2})
+	check(t, "unplugged", readBattery(unplugged), &Battery{Percent: 50, Hours: 2})
 
 	if b := readBattery(t.TempDir()); b != nil {
 		t.Errorf("without a battery this must be nil: %+v", b)
@@ -276,16 +274,6 @@ func TestRate(t *testing.T) {
 	check(t, "no time passed", rate(100, 300, 0), 0.0)
 }
 
-func TestAddPoint(t *testing.T) {
-	var history []Point
-	for i := range historySize + 5 {
-		history = addPoint(history, Point{CPU: float64(i)})
-	}
-	check(t, "points kept", len(history), historySize)
-	check(t, "oldest", history[0].CPU, 5.0)
-	check(t, "newest", history[historySize-1].CPU, float64(historySize+4))
-}
-
 func TestProblems(t *testing.T) {
 	good := func() *Status {
 		return &Status{
@@ -295,11 +283,11 @@ func TestProblems(t *testing.T) {
 			Battery: &Battery{Percent: 5, PluggedIn: true},
 		}
 	}
-	check(t, "all is well", findProblems(good(), nil), []string{})
+	check(t, "all is well", len(findProblems(good(), nil)), 0)
 	unplugged := good()
 	unplugged.Battery.PluggedIn = false // shown next to the state, but not as an error
-	check(t, "on battery", findProblems(unplugged, nil), []string{})
-	check(t, "computer without a battery", findProblems(&Status{}, nil), []string{})
+	check(t, "on battery", len(findProblems(unplugged, nil)), 0)
+	check(t, "computer without a battery", len(findProblems(&Status{}, nil)), 0)
 
 	for want, change := range map[string]func(*Status){
 		"CPU is hot: 95°C":       func(s *Status) { s.Sensors[0].Temp = 95 },
@@ -324,19 +312,14 @@ func TestFailedServices(t *testing.T) {
 	check(t, "message", findProblems(&Status{}, names[:1]), []string{"service failed: nginx"})
 }
 
-// Empty lists must be sent as []. With null, the web page would stop drawing.
-func TestNoNull(t *testing.T) {
-	data, err := json.Marshal(NewMonitor(22).Last()) // the state right after the start
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fields map[string]any
-	if err := json.Unmarshal(data, &fields); err != nil {
-		t.Fatal(err)
-	}
-	for name, value := range fields {
-		if value == nil && name != "battery" { // there may be no battery
-			t.Errorf("%s is null", name)
-		}
+// The real state of this computer, read twice.
+func TestMonitor(t *testing.T) {
+	m := NewMonitor()
+	first := m.Last().Time
+	m.read()
+	s := m.Last()
+	check(t, "it is newer", s.Time.After(first), true)
+	if runtime.GOOS == "linux" {
+		check(t, "it has values", s.Memory.Total > 0 && len(s.CPU.Threads) > 0 && len(s.Processes) > 0, true)
 	}
 }

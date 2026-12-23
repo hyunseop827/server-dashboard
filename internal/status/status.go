@@ -12,39 +12,26 @@
 package status
 
 import (
-	"math"
-	"slices"
 	"sync"
 	"time"
 )
 
-const (
-	Interval    = 2 * time.Second // time between two reads
-	historySize = 300             // points kept for the graphs. One every 2 seconds, so 300 is 10 minutes
-)
+const interval = 2 * time.Second // time between two reads
 
-// Status is everything the dashboard shows. The browser gets it as JSON.
+// Status is everything the dashboard shows.
 type Status struct {
-	Time      time.Time     `json:"time"`
-	Host      Host          `json:"host"`
-	CPU       CPU           `json:"cpu"`
-	Memory    Memory        `json:"memory"`
-	Disks     []Disk        `json:"disks"`
-	Sensors   []Sensor      `json:"sensors"`
-	Battery   *Battery      `json:"battery"` // null without a battery
-	Network   []Interface   `json:"network"`
-	SSH       []SSH         `json:"ssh"`
-	Tmux      []TmuxSession `json:"tmux"`
-	Processes []Process     `json:"processes"`
-	Problems  []string      `json:"problems"` // empty when all is well
-	History   []Point       `json:"history"`  // oldest first
-}
-
-// Point is one point of a graph.
-type Point struct {
-	CPU    float64 `json:"cpu"`    // %
-	Memory float64 `json:"memory"` // %
-	Temp   float64 `json:"temp"`   // CPU temperature, 0 if unknown
+	Time      time.Time
+	Host      Host
+	CPU       CPU
+	Memory    Memory
+	Disks     []Disk
+	Sensors   []Sensor
+	Battery   *Battery // nil without a battery
+	Network   []Interface
+	SSH       []SSH
+	Tmux      []TmuxSession
+	Processes []Process
+	Problems  []string // empty when all is well
 }
 
 // counters are values that only grow after boot.
@@ -58,18 +45,17 @@ type counters struct {
 
 // Monitor reads the state every 2 seconds and returns the last one when asked.
 type Monitor struct {
-	sshPort  uint16
 	again    chan struct{} // see Refresh
 	before   counters      // the values from last time, used only by Run
 	failed   []string      // failed services
 	failedAt time.Time
 
-	mu   sync.Mutex // Run writes last while the web server reads it
+	mu   sync.Mutex // Run writes last while the screen reads it
 	last Status
 }
 
-func NewMonitor(sshPort uint16) *Monitor {
-	m := &Monitor{sshPort: sshPort, again: make(chan struct{})}
+func NewMonitor() *Monitor {
+	m := &Monitor{again: make(chan struct{})}
 	m.read() // the first values to compare with
 	return m
 }
@@ -78,7 +64,7 @@ func NewMonitor(sshPort uint16) *Monitor {
 func (m *Monitor) Run() {
 	for {
 		select {
-		case <-time.After(Interval):
+		case <-time.After(interval):
 		case <-m.again:
 			time.Sleep(200 * time.Millisecond) // a process needs a moment to end
 		}
@@ -113,7 +99,7 @@ func (m *Monitor) read() {
 		m.failed, m.failedAt = readFailedServices(), now.time
 	}
 	uptime := readUptime("/proc/uptime")
-	peers := readPeers(m.sshPort, "/proc/net/tcp", "/proc/net/tcp6")
+	peers := readPeers(sshPort, "/proc/net/tcp", "/proc/net/tcp6")
 
 	s := Status{
 		Time:      now.time,
@@ -129,37 +115,11 @@ func (m *Monitor) read() {
 		Processes: listProcesses("/proc", m.before, now, processes, uptime),
 	}
 	s.Problems = findProblems(&s, m.failed)
-	first := m.before.time.IsZero()
 	m.before = now
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s.History = []Point{}
-	if !first { // the first time there is nothing to compare with and the CPU usage is 0, so leave it out
-		s.History = addPoint(m.last.History, s.point())
-	}
 	m.last = s
-}
-
-// addPoint adds a point and drops the oldest ones when there are too many.
-// It makes a new slice, because the web server may still be reading the old one.
-func addPoint(history []Point, p Point) []Point {
-	history = history[max(0, len(history)-historySize+1):]
-	return append(slices.Clone(history), p)
-}
-
-func (s *Status) point() Point {
-	round := func(n float64) float64 { return math.Round(n*10) / 10 } // 300 points are sent, so keep them short
-	p := Point{CPU: round(s.CPU.Usage)}
-	if s.Memory.Total > 0 {
-		p.Memory = round(float64(s.Memory.Used) / float64(s.Memory.Total) * 100)
-	}
-	for _, sensor := range s.Sensors {
-		if sensor.Name == cpuSensor {
-			p.Temp = round(sensor.Temp)
-		}
-	}
-	return p
 }
 
 // rate turns two readings of a counter into the growth per second.
